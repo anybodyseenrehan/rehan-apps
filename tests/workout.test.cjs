@@ -67,3 +67,52 @@ assert.equal(a.run('(db.restDays||[]).length'),0);
 const b=app(a.raw());
 assert.equal(b.run('next()'),'push2');
 });
+
+test('exercise history shows the latest five sessions across splits and charts matching setups',()=>{
+  const a=app();
+  for(let day=1;day<=6;day++){
+    log(a,day%2?'push1':'push2',`2024-01-0${day}T12:00:00Z`,100+day);
+    a.run(`db.workouts.at(-1).configs.bench='${day===5?'Different':'Barbell'}'`);
+  }
+  const button={dataset:{exerciseHistory:'bench'}};
+  a.listeners.set('[data-exercise-history]',[button]);
+  a.run("tab='history';show()");
+  button.onclick();
+  const html=a.nodes.get('#view').innerHTML;
+  assert.equal((html.match(/class="exercise-history-row"/g)||[]).length,5);
+  assert(html.includes('(Different)')&&html.includes('105 lb × 10'));
+  assert(!html.includes('101 lb × 10'));
+  assert(html.includes('Heaviest set · lb')&&html.includes('Setup: Barbell'));
+  a.nodes.get('#exerciseHistoryBack').onclick();
+  assert.equal(a.run('tab'),'history');
+});
+
+test('leaving a workout preserves its sets and reopens the same session',()=>{
+  const a=app();
+  a.run("start('push1');db.active.exercises.bench=[{weight:95,reps:8.5}];persist();leaveWorkout()");
+  assert(a.nodes.get('#view').innerHTML.includes('Resume workout'));
+  a.nodes.get('#resumeWorkout').onclick();
+  assert.equal(a.run('db.active.exercises.bench[0].reps'),8.5);
+  const reopened=app(a.raw());
+  assert.equal(reopened.run('db.active.id'),a.run('db.active.id'));
+  assert(reopened.nodes.get('#view').innerHTML.includes('Finish workout'));
+});
+
+test('editing saves in place without replacing the active workout and cancels cleanly',()=>{
+  const a=app();
+  log(a,'push1','2024-01-01T12:00:00Z');
+  a.run("start('pull1');editWorkout(db.workouts[0].id)");
+  assert(a.nodes.get('#view').innerHTML.includes('Save changes'));
+  a.run("editingWorkout.exercises.bench[0].reps=12;persist();tab='train';show()");
+  assert.equal(a.run('editorWorkout().routine'),'pull1');
+  assert.equal(app(a.raw()).run('db.workouts[0].exercises.bench[0].reps'),10);
+  a.run("editWorkout(db.workouts[0].id);leaveWorkout();editWorkout(db.workouts[0].id)");
+  assert.equal(a.run('editingWorkout.exercises.bench[0].reps'),10);
+  a.run("editingWorkout.exercises.bench[0].reps=8.5;editingWorkout.location='Gym';finish()");
+  const reopened=app(a.raw());
+  assert.equal(reopened.run('db.workouts.length'),1);
+  assert.equal(reopened.run('db.workouts[0].completedAt'),'2024-01-01T12:00:00Z');
+  assert.equal(reopened.run('db.workouts[0].exercises.bench[0].reps'),8.5);
+  assert.equal(reopened.run('db.workouts[0].location'),'Gym');
+  assert.equal(reopened.run('db.active.routine'),'pull1');
+});
