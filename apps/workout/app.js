@@ -37,8 +37,45 @@ function validate(d){if(!d||![1,2,3].includes(d.schemaVersion)||!Array.isArray(d
 try{const raw=localStorage.getItem(KEY);if(raw){const d=JSON.parse(raw);validate(d);db={...d,schemaVersion:3,restAfter:d.restAfter||null};}}catch(e){readError=true;$('#status').textContent='Saved data could not be read. Export your original data before restoring a valid backup.';}
 function persist(){if(readError)return false;try{localStorage.setItem(KEY,JSON.stringify(db));$('#status').textContent='';return true;}catch(e){$('#status').textContent='Could not save. Keep this page open and export a backup.';return false;}}
 function ordered(){return [...db.workouts].reverse().sort((a,b)=>Date.parse(b.completedAt)-Date.parse(a.completedAt));}
-function skipRestDay(){if(!next().startsWith('rest'))return false;const last=ordered().find(w=>w.routine!=='custom');if(!last)return false;const old=db.restAfter;db.restAfter=last.id;if(!persist()){db.restAfter=old;return false;}show();return true;}
-function next(){const last=ordered().find(w=>w.routine!=='custom');if(!last)return 'push1';const index=CYCLE.indexOf(last.routine==='push'?'push1':last.routine);let n=CYCLE[(index+1)%8];const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);const rested=dayKey(new Date(last.startedAt))<dayKey(yesterday);if(n.startsWith('rest')&&(rested||db.restAfter===last.id))n=CYCLE[(index+2)%8];return n;}
+function splitIndex(w){
+  return CYCLE.indexOf(w.routine==='push'?'push1':w.routine);
+}
+
+function latestSplitWorkout(){
+  return ordered().find(w=>splitIndex(w)>=0);
+}
+
+function skipRestDay(){
+  const last=latestSplitWorkout();
+  if(!last||!next().startsWith('rest'))return false;
+  const old=db.restAfter;
+  db.restAfter=last.id;
+  if(!persist()){db.restAfter=old;return false;}
+  show();
+  return true;
+}
+
+function next(){
+  const last=latestSplitWorkout();
+  if(!last)return CYCLE[0];
+  const index=splitIndex(last);
+  const following=CYCLE[(index+1)%CYCLE.length];
+  if(!following.startsWith('rest'))return following;
+  if(db.restAfter===last.id||hadRestSince(last))return CYCLE[(index+2)%CYCLE.length];
+  return following;
+}
+
+function hadRestSince(workout){
+  const nextDay=new Date(workout.completedAt);
+  nextDay.setDate(nextDay.getDate()+1);
+  const today=dayKey(new Date());
+  const trainedDays=new Set(db.workouts.map(w=>dayKey(new Date(w.startedAt))));
+  while(dayKey(nextDay)<today){
+    if(!trainedDays.has(dayKey(nextDay)))return true;
+    nextDay.setDate(nextDay.getDate()+1);
+  }
+  return false;
+}
 function previousExercise(id,w){return ordered().find(p=>p.id!==w.id&&Date.parse(p.startedAt)<Date.parse(w.startedAt)&&ids(p).includes(id)&&p.exercises[id]?.length);}
 function lastConfig(id){const prev=ordered().find(w=>ids(w).includes(id)&&w.exercises[id]?.length);return prev?config(prev,id):id==='overhead'?'db':'';}
 function config(w,id){return w.configs?.[id]??(id==='overhead'?'db':'');}
@@ -54,12 +91,12 @@ function renderTrain(){if(result)return renderResult(result);if(db.active)return
 function start(routine,template=null){if(readError)return;if(db.active){resumeWorkout();return;}workoutParked=false;const layout=structuredClone(template?.layout||ROUTINES[routine]||[]);db.active={id:crypto.randomUUID(),routine,name:template?.name||(routine==='custom'?'Custom workout':undefined),layout,startedAt:new Date().toISOString(),treadmill:{done:false,targetSeconds:600,speed:'',incline:'',speedUnit:'km/h'},note:'',configs:Object.fromEntries(layout.flat().map(id=>[id,template?.configs?.[id]??lastConfig(id)])),exercises:Object.fromEntries(layout.flat().map(id=>[id,[]]))};if(!persist()){db.active=null;}result=null;tab='train';show();}
 function renderActive(){const w=editorWorkout(), editing=tab==='edit';if(w.treadmill.targetSeconds===undefined)w.treadmill.targetSeconds=600;if(!w.configs){w.configs=Object.fromEntries(ids(w).map(id=>[id,lastConfig(id)]));persist();}const groups=workoutLayout(w);$('#view').innerHTML=`<div class="session"><div><span class="tag">${editing?'EDIT WORKOUT':'IN PROGRESS'}</span><h2>${workoutTitle(w)} ${noteButton(w)}</h2></div><span class="timer" id="sessionClock">${editing?duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt)): ''}</span></div>${noteText(w)}${locationField(w)}${w.routine==='custom'?'<div class="actions session-tools"><button id="renameWorkout">Rename</button><button id="blankWorkout">Clear exercise list</button><button id="saveTemplate">Save as template</button></div>':''}${treadmillPanel(w)}${groups.map(g=>`<div class="${g.length>1?'superset':''}">${g.length>1?'<span class="tag">Superset</span>':''}${g.filter(id=>id!=='backHold'||!ids(w).includes('back')).map(id=>exerciseCard(w,id)).join('')}</div>`).join('')}${exerciseBuilder(w)}<p id="finishError" class="error" hidden></p><button class="end" id="finish">${editing?'Save changes':'Finish workout'}</button><div class="actions"><button class="quiet" id="leaveWorkout">${editing?'Cancel edit':'Leave and resume later'}</button>${editing?'':'<button class="quiet" id="discard">Discard workout</button>'}</div>`;document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.add].push(timed(b.dataset.add)?{seconds:''}:{weight:'',reps:''});persist();show();});document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.remove].splice(+b.dataset.index,1);persist();show();});document.querySelectorAll('[data-field]').forEach(i=>i.oninput=()=>{w.exercises[i.dataset.ex][+i.dataset.index][i.dataset.field]=i.value===''?'':Number(i.value)*Number(i.dataset.scale||1);persist();});bindExerciseNotes(w);bindBackModes(w);bindTreadmill(w);$('#treadmill').onclick=()=>{w.treadmill.done=!w.treadmill.done;persist();show();};$('#finish').onclick=finish;$('#leaveWorkout').onclick=leaveWorkout;if(!editing)$('#discard').onclick=()=>{if(confirm('Discard this workout and its sets?')){const old=db.active;db.active=null;if(!persist())db.active=old;show();}};bindNotes();bindConfigs(w);bindSessionTools(w);bindLocation(w);bindExerciseHistory();if(!editing)bindPlank(w);updateClock();}
 function lastTime(id,prev){if(!prev)return '<div class="previous previous-empty">No previous sets</div>';const sets=prev.exercises[id];return `<aside class="previous" aria-label="Previous ${exerciseLabel(id)} performance"><div class="previous-heading"><strong>LAST TIME${config(prev,id)?` (${esc(config(prev,id))})`:""} · ${sets.length} ${sets.length===1?'SET':'SETS'}</strong><span>${date(prev.startedAt)}</span></div><div class="previous-sets">${sets.map((s,i)=>`<span><small>${i+1}</small> ${timed(id)?holdLabel(id,s.seconds):`<b>${s.weight} lb</b> × ${s.reps} reps`}</span>`).join('')}</div>${exerciseNoteText(prev,id)}</aside>`;}
-function genericExerciseCard(w,id){const prev=previousExercise(id,w);return `<section class="card"><div class="exercise-heading"><h2>${exerciseLabel(id)}</h2><button class="exercise-config" data-config="${id}" aria-label="Edit ${exerciseLabel(id)} equipment">(${esc(config(w,id))})</button><div class="exercise-tools"><button class="quiet" data-ex-up="${id}" aria-label="Move ${exerciseLabel(id)} up">↑</button><button class="quiet" data-ex-down="${id}" aria-label="Move ${exerciseLabel(id)} down">↓</button><button class="quiet" data-ex-remove="${id}" aria-label="Remove ${exerciseLabel(id)} exercise" title="Remove exercise">×</button></div></div>${lastTime(id,prev)}${id==='plank'&&tab!=='edit'?plankPanel(w):''}${exerciseSetFields(w,id)}${exerciseActions(w,id)}</section>`;}
+function genericExerciseCard(w,id){const prev=previousExercise(id,w);return `<section class="card"><div class="exercise-heading"><h2>${exerciseLabel(id)}</h2><button class="exercise-config" data-config="${id}" aria-label="Edit ${exerciseLabel(id)} equipment">(${esc(config(w,id))})</button><div class="exercise-tools"><button class="quiet" data-ex-up="${id}" aria-label="Move ${exerciseLabel(id)} up">↑</button><button class="quiet" data-ex-down="${id}" aria-label="Move ${exerciseLabel(id)} down">↓</button><button class="quiet" data-ex-remove="${id}" aria-label="Remove ${exerciseLabel(id)} exercise" title="Remove exercise">×</button></div></div>${id==='backHold'?backExtensionPreview(w):lastTime(id,prev)}${id==='plank'&&tab!=='edit'?plankPanel(w):''}${exerciseSetFields(w,id)}${exerciseActions(w,id)}</section>`;}
 function updateClock(){updatePlank();if(!db.active)return;if(tab==='train'&&$('#sessionClock'))$('#sessionClock').textContent=duration(Date.now()-Date.parse(db.active.startedAt));}
 function finish(){if(tab!=='edit')updatePlank();const active=editorWorkout(),w=structuredClone(active);for(const id of ids(w))w.exercises[id]=w.exercises[id].filter(set=>Object.values(set).some(v=>v!==''));for(const id of ids(w))for(const s of w.exercises[id]){const required=timed(id)?['seconds']:['weight','reps'];if(required.some(k=>s[k]===''||!Number.isFinite(s[k])||s[k]<0)||(timed(id)?s.seconds<=0||(id!=='backHold'&&!Number.isInteger(s.seconds)):s.reps<=0||!Number.isInteger(s.reps*2))){$('#finishError').hidden=false;$('#finishError').textContent='Complete or remove every added set. Reps must be positive in steps of 0.5; seconds must be positive whole numbers.';return;}}if(w.treadmill.done&&!(w.treadmill.targetSeconds>0)){ $('#finishError').hidden=false;$('#finishError').textContent='Enter the treadmill duration or unmark it as complete.';return;}if(!stats(w).sets&&!w.treadmill.done){$('#finishError').hidden=false;$('#finishError').textContent='Log at least one set or mark your treadmill complete.';return;}ensureLayout(w);w.layout=w.layout.map(g=>g.filter(id=>w.exercises[id].length)).filter(g=>g.length);for(const id of Object.keys(w.exercises))if(!ids(w).includes(id)){delete w.exercises[id];if(w.configs)delete w.configs[id];}if(w.plankTimer){if(!ids(w).includes('plank'))delete w.plankTimer;else{w.plankTimer.elapsed=plankState(w.plankTimer).elapsed;w.plankTimer.startedAt=null;}}if(tab==='edit'){saveWorkoutEdit(w);return;}w.completedAt=new Date().toISOString();w.durationMs=Math.max(0,Date.parse(w.completedAt)-Date.parse(w.startedAt));db.workouts.push(w);db.active=null;if(!persist()){db.workouts.pop();db.active=active;return;}result=w;show();window.scrollTo(0,0);}
 function progress(w){return ids(w).filter(id=>w.exercises[id].length).map(id=>{const p=previousExercise(id,w),sets=w.exercises[id];if(!p)return `<p><strong>${exerciseName(w,id)}</strong><br><span class="muted">Baseline recorded</span></p>`;const before=p.exercises[id],metric=timed(id)?'seconds':'weight',best=Math.max(...sets.map(s=>s[metric])),old=Math.max(...before.map(s=>s[metric])),delta=best-old;const repsAtBest=timed(id)?null:Math.max(...sets.filter(s=>s.weight===best).map(s=>s.reps));const oldReps=timed(id)?null:Math.max(...before.filter(s=>s.weight===best).map(s=>s.reps));const historical= db.workouts.filter(x=>x.id!==w.id&&Date.parse(x.startedAt)<Date.parse(w.startedAt)&&ids(x).includes(id)&&equipmentKey(config(x,id))===equipmentKey(config(w,id))).flatMap(x=>x.exercises[id]||[]);const pr=historical.length&&best>Math.max(...historical.map(s=>s[metric]));return `<p><strong>${exerciseName(w,id)} ${pr?'<span class="badge">New best ★</span>':''}</strong><br><span class="muted">Best ${timed(id)?'hold':'weight'}: ${best} ${timed(id)?'sec':'lb'} · ${delta>0?'+':''}${delta} vs previous${!timed(id)&&best===old&&Number.isFinite(oldReps)?` · ${repsAtBest-oldReps>=0?'+':''}${repsAtBest-oldReps} reps at this weight`:''}</span></p>`;}).join('');}
 function renderResult(w){const s=stats(w),p=ordered().find(x=>x.id!==w.id&&x.routine===w.routine&&Date.parse(x.startedAt)<Date.parse(w.startedAt)&&sameSetup(x,w)),old=p&&stats(p),change=old&&old.volume>0?Math.round((s.volume-old.volume)/old.volume*100):null;$('#view').innerHTML=`<section class="hero"><span class="chip">WORKOUT SAVED</span><h1>${workoutTitle(w)} complete. ${noteButton(w)}</h1><p>Took ${duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt))}</p></section>${noteText(w)}${treadmillSummary(w)}<div class="metrics"><div><strong>${s.sets}</strong><span>Sets</span></div><div><strong>${s.reps}</strong><span>Reps</span></div><div><strong>${s.volume.toLocaleString()}</strong><span>lb volume</span></div></div><p class="note">${change===null?'Complete this variation again to compare total volume.':`${change>=0?'+':''}${change}% volume vs your previous ${workoutTitle(w)}.`} Volume = logged weight × reps; it includes only recorded sets and is not a direct measure of strength.</p><section class="card"><h2>Your progress</h2>${progress(w)||'<p class="muted">Treadmill session recorded.</p>'}<p class="note">Comparisons use matching equipment setups. A higher weight may come with fewer reps.</p></section>${sessionCharts(w)}${weeklyOverview()}<button class="primary dark" id="done">Done · next: ${title(next())}</button>`;bindChartLinks();bindNotes();$('#done').onclick=()=>{result=null;show();};}
-function renderHistory(){$('#view').innerHTML=`<span class="tag">YOUR RECORD</span><h1>History</h1><p>${db.workouts.length} completed workouts</p>${ordered().map(w=>`<details class="card" data-workout-entry="${esc(w.id)}"><summary>${workoutName(w)} · ${date(w.startedAt)} ${noteButton(w)}<br><span class="muted">${duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt))} · ${stats(w).sets} sets${w.location?' · '+esc(w.location):''} · ${startTime(w)}</span>${noteText(w)}</summary>${treadmillSummary(w)}${ids(w).map(id=>`<h3>${exerciseName(w,id)}</h3>${exerciseHistoryButton(id)}<p class="muted">${summary(id,w.exercises[id])}</p>${exerciseNoteText(w,id)}`).join('')}<button data-result="${esc(w.id)}">View progress summary</button><button class="quiet" data-edit-workout="${esc(w.id)}">Edit workout</button><button class="quiet delete-workout" data-delete-workout="${esc(w.id)}">Delete workout</button></details>`).join('')||'<div class="card">Your completed workouts will appear here.</div>'}`;bindWorkoutDeletes();bindNotes();bindExerciseHistory();document.querySelectorAll('[data-edit-workout]').forEach(b=>b.onclick=()=>editWorkout(b.dataset.editWorkout));document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{result=db.workouts.find(w=>w.id===b.dataset.result);tab='train';show();});}
+function renderHistory(){$('#view').innerHTML=`<span class="tag">YOUR RECORD</span><h1>History</h1><p>${db.workouts.length} completed workouts</p>${ordered().map(w=>`<details class="card" data-workout-entry="${esc(w.id)}"><summary>${workoutName(w)} · ${date(w.startedAt)} ${noteButton(w)}<br><span class="muted">${duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt))} · ${stats(w).sets} sets${w.location?' · '+esc(w.location):''} · ${startTime(w)}</span>${noteText(w)}</summary>${treadmillSummary(w)}${historyExercises(w)}<button data-result="${esc(w.id)}">View progress summary</button><button class="quiet" data-edit-workout="${esc(w.id)}">Edit workout</button><button class="quiet delete-workout" data-delete-workout="${esc(w.id)}">Delete workout</button></details>`).join('')||'<div class="card">Your completed workouts will appear here.</div>'}`;bindWorkoutDeletes();bindNotes();bindExerciseHistory();document.querySelectorAll('[data-edit-workout]').forEach(b=>b.onclick=()=>editWorkout(b.dataset.editWorkout));document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{result=db.workouts.find(w=>w.id===b.dataset.result);tab='train';show();});}
 function exportData(){if(!readError){db.lastBackupAt=new Date().toISOString();persist();}const raw=readError?localStorage.getItem(KEY):JSON.stringify(db,null,2);const url=URL.createObjectURL(new Blob([raw||''],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='workout-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);renderBackupReminder();}
 function renderData(){$('#view').innerHTML=`<h1>Your data</h1><section class="card"><h2>Keep your history</h2><p class="muted">A reminder appears here every 14 days when you open the app. Last backup download requested: ${db.lastBackupAt?date(db.lastBackupAt):'none yet'}. Backups include plans, templates and exercise setups.</p><p>Workouts and active sessions are saved in this browser on this device. Export regularly; clearing browser data can erase your logs. Safari and your Home Screen app may have separate storage.</p><button class="primary dark" id="export">Export backup ↓</button></section><section class="card"><h2>Restore backup</h2><p>Supports original Push logs and the new six-workout tracker. Restoring replaces this device’s current data.</p><label for="import">Choose JSON backup</label><input id="import" type="file" accept="application/json,.json"></section>`;$('#export').onclick=exportData;$('#import').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>5e6)throw Error('Backup is too large.');const d=JSON.parse(await file.text());validate(d);if(confirm(`Replace current data with ${d.workouts.length} workouts? Export first if needed.`)){const old=db,oldError=readError;db={...d,schemaVersion:3,restAfter:d.restAfter||null};readError=false;if(!persist()){db=old;readError=oldError;}else{editingWorkout=null;workoutParked=false;initializeExtras();}result=null;show();}}catch(err){$('#status').textContent='Could not restore: '+err.message;}};}
 function initializeExtras(){if(readError)return;db.schemaVersion=3;db.library??={};db.templates??=[];db.plans??={};db.backupStartedAt??=new Date().toISOString();persist();}
@@ -117,13 +154,13 @@ function bindWorkoutDeletes(){document.querySelectorAll('[data-delete-workout]')
 
 function holdLabel(id,seconds){return id==='backHold'?`${Number((seconds/60).toFixed(3))} min static`:`${seconds} sec`;}
 function exerciseSetFields(w,id){return w.exercises[id].map((s,j)=>`<div class="set"><span class="num">${j+1}</span>${(timed(id)?['seconds']:['weight','reps']).map(field=>`<label ${timed(id)?'style="grid-column:span 2"':''}>${field==='weight'?'Weight · lb':field==='reps'?'Reps':id==='backHold'?'Static Minutes':'Seconds'}<input aria-label="${exerciseLabel(id)} set ${j+1} ${field}" data-ex="${id}" data-index="${j}" data-field="${field}" data-scale="${id==='backHold'?60:1}" type="number" min="0" step="${id==='backHold'?'any':field==='seconds'?'1':'0.5'}" inputmode="${id==='backHold'?'decimal':field==='seconds'?'numeric':'decimal'}" value="${id==='backHold'&&s[field]!==''?s[field]/60:s[field]}"></label>`).join('')}<button aria-label="Remove ${exerciseLabel(id)} set ${j+1}" data-remove="${id}" data-index="${j}">×</button></div>`).join('');}
-function exerciseCard(w,id){if(id!=='back')return genericExerciseCard(w,id);const mode=w.backMode||'reps',hasReps=w.exercises.back.length>0,hasHold=!!w.exercises.backHold?.some(s=>s.seconds!=='');const showStatic=(mode==='static'||mode==='both'||hasHold)&&ids(w).includes('backHold'),showReps=mode!=='static'||hasReps;const base=genericExerciseCard(w,'back'),header=base.slice(0,base.indexOf('</div></div>')+12);return header+`<div class="actions back-modes" role="group" aria-label="Back extension mode"><button data-back-mode="static" class="${mode!=='reps'?'dark':'quiet'}" aria-pressed="${mode!=='reps'}">Static</button><button data-back-mode="reps" class="${mode==='reps'?'dark':'quiet'}" aria-pressed="${mode==='reps'}">Reps</button></div>${showStatic?`<div class="back-static">${lastTime('backHold',previousExercise('backHold',w))}${exerciseSetFields(w,'backHold')}${exerciseActions(w,'backHold')}</div>`:''}${showStatic&&!showReps?'<button class="add" data-back-mode="both">＋ Add reps</button>':''}${showReps?`<div class="back-reps">${lastTime('back',previousExercise('back',w))}${exerciseSetFields(w,'back')}${exerciseActions(w,'back')}</div>`:''}</section>`;}
+function exerciseCard(w,id){if(id!=='back')return genericExerciseCard(w,id);const mode=w.backMode||'reps',hasReps=w.exercises.back.length>0,hasHold=!!w.exercises.backHold?.some(s=>s.seconds!=='');const showStatic=(mode==='static'||mode==='both'||hasHold)&&ids(w).includes('backHold'),showReps=mode!=='static'||hasReps;const base=genericExerciseCard(w,'back'),header=base.slice(0,base.indexOf('</div></div>')+12);return header+`<div class="actions back-modes" role="group" aria-label="Back extension mode"><button data-back-mode="static" class="${mode!=='reps'?'dark':'quiet'}" aria-pressed="${mode!=='reps'}">Static</button><button data-back-mode="reps" class="${mode==='reps'?'dark':'quiet'}" aria-pressed="${mode==='reps'}">Reps</button>${exerciseHistoryButton('back')}</div>${backExtensionPreview(w)}${showStatic?`<div class="back-static">${exerciseSetFields(w,'backHold')}${exerciseActions(w,'backHold',false)}</div>`:''}${showStatic&&!showReps?'<button class="add" data-back-mode="both">＋ Add reps</button>':''}${showReps?`<div class="back-reps">${exerciseSetFields(w,'back')}${exerciseActions(w,'back',false)}</div>`:''}</section>`;}
 
 function setBackMode(w,mode){if(!['static','reps','both'].includes(mode))return;w.backMode=mode;if(mode==='static'||mode==='both'){ensureLayout(w);if(!ids(w).includes('backHold')){const i=w.layout.findIndex(g=>g.includes('back'));w.layout.splice(i+1,0,['backHold']);w.exercises.backHold=[];w.configs??={};w.configs.backHold=config(w,'back');}if(!w.exercises.backHold.length)w.exercises.backHold.push({seconds:''});}if((mode==='reps'||mode==='both')&&!w.exercises.back.length)w.exercises.back.push({weight:'',reps:''});persist();show();}
 function bindBackModes(w){document.querySelectorAll('[data-back-mode]').forEach(b=>b.onclick=()=>setBackMode(w,b.dataset.backMode));}
 
 function exerciseNoteText(w,id){const note=w.exerciseNotes?.[id];return note?`<p class="exercise-note">${esc(note)}</p>`:'';}
-function exerciseActions(w,id){const note=w.exerciseNotes?.[id]||'';return `<div class="actions"><button class="add" data-add="${id}">＋ Add set</button><button class="add" data-note-toggle="${id}" aria-controls="exercise-note-${id}" aria-expanded="${!!note}">${note?'Edit note':'＋ Note'}</button>${exerciseHistoryButton(id)}</div><textarea class="exercise-note-input" id="exercise-note-${id}" data-exercise-note="${id}" maxlength="2000" rows="2" placeholder="Exercise note" aria-label="${exerciseLabel(id)} note" ${note?'':'hidden'}>${esc(note)}</textarea>`;}
+function exerciseActions(w,id,showHistory=true){const note=w.exerciseNotes?.[id]||'';return `<div class="actions"><button class="add" data-add="${id}">＋ Add set</button><button class="add" data-note-toggle="${id}" aria-controls="exercise-note-${id}" aria-expanded="${!!note}">${note?'Edit note':'＋ Note'}</button>${showHistory?exerciseHistoryButton(id):''}</div><textarea class="exercise-note-input" id="exercise-note-${id}" data-exercise-note="${id}" maxlength="2000" rows="2" placeholder="Exercise note" aria-label="${exerciseLabel(id)} note" ${note?'':'hidden'}>${esc(note)}</textarea>`;}
 function bindExerciseNotes(w){
 document.querySelectorAll('[data-note-toggle]').forEach(b=>b.onclick=()=>{const field=document.getElementById('exercise-note-'+b.dataset.noteToggle);field.hidden=!field.hidden;b.setAttribute('aria-expanded',String(!field.hidden));if(!field.hidden)field.focus();});
 document.querySelectorAll('[data-exercise-note]').forEach(field=>field.oninput=()=>{const id=field.dataset.exerciseNote;w.exerciseNotes??={};const old=w.exerciseNotes[id];w.exerciseNotes[id]=field.value.slice(0,2000);if(!persist()){if(old===undefined)delete w.exerciseNotes[id];else w.exerciseNotes[id]=old;}});
@@ -190,8 +227,44 @@ function saveWorkoutEdit(w){
   $('#status').textContent='Workout updated.';
 }
 
+const BACK_EXTENSION_MODES=['backHold','back'];
+
+function hasBackExtensions(w){
+  return BACK_EXTENSION_MODES.some(id=>w.exercises[id]?.length);
+}
+
+function backExtensionSets(w){
+  return BACK_EXTENSION_MODES.filter(id=>w.exercises[id]?.length).map(id=>{
+    const mode=id==='backHold'?'Static holds':'Reps';
+    const setup=config(w,id);
+    return `<p class="muted" style="margin:4px 0"><strong>${mode}${setup?' ('+esc(setup)+')':''}</strong> · ${summary(id,w.exercises[id])}</p>${exerciseNoteText(w,id)}`;
+  }).join('');
+}
+
+function backExtensionPreview(w){
+  const previous=ordered().find(p=>p.id!==w.id&&Date.parse(p.startedAt)<Date.parse(w.startedAt)&&hasBackExtensions(p));
+  if(!previous)return lastTime('back',null);
+  return `<aside class="previous" aria-label="Previous Back Extensions performance">
+    <div class="previous-heading"><strong>LAST TIME</strong><span>${date(previous.startedAt)}</span></div>
+    ${backExtensionSets(previous)}
+  </aside>`;
+}
+
+function historyExercises(w){
+  const exercises=ids(w);
+  const firstBackExtension=exercises.find(id=>BACK_EXTENSION_MODES.includes(id));
+  return exercises.map(id=>{
+    if(BACK_EXTENSION_MODES.includes(id)){
+      if(id!==firstBackExtension)return '';
+      return `<h3>Back Extensions</h3>${exerciseHistoryButton('back')}${backExtensionSets(w)||'<p class="muted">No sets logged</p>'}`;
+    }
+    return `<h3>${exerciseName(w,id)}</h3>${exerciseHistoryButton(id)}<p class="muted">${summary(id,w.exercises[id])}</p>${exerciseNoteText(w,id)}`;
+  }).join('');
+}
+
 function exerciseHistoryButton(id){
-  return `<button class="quiet exercise-history-button" data-exercise-history="${esc(id)}" aria-label="${exerciseLabel(id)} history">History</button>`;
+  const historyId=id==='backHold'?'back':id;
+  return `<button class="quiet exercise-history-button" data-exercise-history="${esc(historyId)}" aria-label="${exerciseLabel(historyId)} history">History</button>`;
 }
 
 function bindExerciseHistory(){
@@ -203,12 +276,9 @@ function bindExerciseHistory(){
   });
 }
 
-function renderExerciseHistory(){
-  const {id,from,scroll}=exerciseHistory;
-  const sessions=db.workouts.filter(w=>ids(w).includes(id)&&w.exercises[id]?.length)
-    .sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt));
-  const recent=sessions.slice(0,5);
-  const setup=sessions.length?config(sessions[0],id):'';
+function exerciseHistoryChart(sessions,id,heading=''){
+  if(!sessions.length)return '';
+  const setup=config(sessions[0],id);
   const chartSessions=sessions.filter(w=>equipmentKey(config(w,id))===equipmentKey(setup)).reverse();
   const bodyweight=!timed(id)&&!chartSessions.some(w=>metricValue(w,id,'weight')>0);
   const label=timed(id)?'Longest hold · sec':bodyweight?'Most reps in a set':'Heaviest set · lb';
@@ -216,14 +286,27 @@ function renderExerciseHistory(){
     value:bodyweight?Math.max(...w.exercises[id].map(set=>set.reps)):metricValue(w,id,timed(id)?'seconds':'weight'),
     label:date(w.startedAt)
   }));
+  return `<section class="card"><h2>${heading}${label}</h2><p class="muted">${setup?'Setup: '+esc(setup):'No setup recorded'}</p>${chartSvg(points,label)}</section>`;
+}
+
+function renderExerciseHistory(){
+  const {id,from,scroll}=exerciseHistory;
+  const isBackExtension=BACK_EXTENSION_MODES.includes(id);
+  const sessions=db.workouts.filter(w=>isBackExtension?hasBackExtensions(w):ids(w).includes(id)&&w.exercises[id]?.length)
+    .sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt));
+  const recent=sessions.slice(0,5);
+  const charts=isBackExtension
+    ? exerciseHistoryChart(sessions.filter(w=>w.exercises.backHold?.length),'backHold','Static holds · ')+
+      exerciseHistoryChart(sessions.filter(w=>w.exercises.back?.length),'back','Reps · ')
+    : exerciseHistoryChart(sessions,id);
   $('#view').innerHTML=`<button class="quiet" id="exerciseHistoryBack">← Back</button>
-    <h1>${exerciseLabel(id)}</h1>
+    <h1>${exerciseLabel(isBackExtension?'back':id)}</h1>
     <section class="card"><h2>Last 5 sessions</h2>
       ${recent.map(w=>`<div class="exercise-history-row"><strong>${date(w.startedAt)}</strong>
-        <span class="muted">${config(w,id)?'('+esc(config(w,id))+')':'No setup recorded'}</span>
-        <p>${summary(id,w.exercises[id])}</p>${exerciseNoteText(w,id)}</div>`).join('')||'<p class="muted">No sets logged yet.</p>'}
+        ${isBackExtension?backExtensionSets(w):`<span class="muted">${config(w,id)?'('+esc(config(w,id))+')':'No setup recorded'}</span>
+        <p>${summary(id,w.exercises[id])}</p>${exerciseNoteText(w,id)}`}</div>`).join('')||'<p class="muted">No sets logged yet.</p>'}
     </section>
-    ${points.length?`<section class="card"><h2>${label}</h2><p class="muted">${setup?'Setup: '+esc(setup):'No setup recorded'}</p>${chartSvg(points,label)}</section>`:''}`;
+    ${charts}`;
   $('#exerciseHistoryBack').onclick=()=>{
     tab=from;
     exerciseHistory=null;

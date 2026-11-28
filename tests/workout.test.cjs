@@ -116,3 +116,29 @@ test('editing saves in place without replacing the active workout and cancels cl
   assert.equal(reopened.run('db.workouts[0].location'),'Gym');
   assert.equal(reopened.run('db.active.routine'),'pull1');
 });
+
+test('back extension preview and history show holds and reps from the same session',()=>{
+  const a=app();
+  a.run(`start('pull1');setBackMode(db.active,'both');
+    db.active.startedAt='2024-01-01T12:00:00Z';
+    db.active.exercises.backHold=[{seconds:90}];
+    db.active.exercises.back=[{weight:25,reps:12}];
+    finish();result=null;start('pull2')`);
+  const preview=a.nodes.get('#view').innerHTML.match(/aria-label="Previous Back Extensions performance"[\s\S]*?<\/aside>/)?.[0];
+  assert(preview?.includes('1.5 min static'));
+  assert(preview.includes('25 lb × 12'));
+  a.run("tab='history';show()");
+  assert.equal((a.nodes.get('#view').innerHTML.match(/<h3>Back Extensions<\/h3>/g)||[]).length,1);
+  a.run("exerciseHistory={id:'backHold',from:'history',scroll:0};tab='exerciseHistory';show()");
+  const history=a.nodes.get('#view').innerHTML;
+  assert.equal((history.match(/class="exercise-history-row"/g)||[]).length,1);
+  assert(history.includes('1.5 min static')&&history.includes('25 lb × 12'));
+});
+
+test('next workout follows the last completed split after jumping around',()=>{
+  const a=app();
+  a.run("start('push1');db.active.treadmill.done=true;finish();start('legs2');db.active.treadmill.done=true;finish()");
+  assert.equal(a.run('next()'),'pull2');
+  a.run("start('push2');db.active.treadmill.done=true;finish()");
+  assert.equal(a.run('next()'),'legs2');
+});
