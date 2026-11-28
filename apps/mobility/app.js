@@ -1,159 +1,116 @@
-(() => {
-  'use strict';
-
-  const KEY = 'mobility.completions.v1';
-  const $ = selector => document.querySelector(selector);
-  const routines = [...document.querySelectorAll('[data-routine-id]')].map(card => ({
-    id: card.dataset.routineId,
-    title: card.dataset.routineTitle,
-    calendarTitle: card.dataset.calendarTitle
-  }));
-  const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  const dayDate = key => new Date(...key.split('-').map((part, index) => Number(part) - (index === 1 ? 1 : 0)));
-  const dateLabel = date => date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  const esc = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-  let db, readError = false, today = dayKey(new Date()), selectedDay = today;
-  let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  let midnightTimer;
-
-  function read() {
-    try {
-      const raw = localStorage.getItem(KEY);
-      const saved = raw === null ? { schemaVersion: 1, completions: {} } : JSON.parse(raw);
-      if (!saved || saved.schemaVersion !== 1 || !saved.completions || typeof saved.completions !== 'object' || Array.isArray(saved.completions)) throw Error('Invalid data');
-      for (const [key, records] of Object.entries(saved.completions)) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || dayKey(dayDate(key)) !== key || !Array.isArray(records) || records.some(record => !record || typeof record.routineId !== 'string' || typeof record.title !== 'string') || new Set(records.map(record => record.routineId)).size !== records.length) throw Error('Invalid data');
-      }
-      db = saved;
-      readError = false;
-      return true;
-    } catch {
-      db = { schemaVersion: 1, completions: {} };
-      readError = true;
-      $('#status').textContent = 'Your mobility history could not be read. Reload to try again. Saved data has not been changed.';
-      return false;
-    }
+import {days, exercise, drawing} from './mobility-plan.js';
+const key = 'mobility.sessions.v1';
+const legacyKey = 'mobility.completions.v1';
+const $ = id => document.getElementById(id);
+const fresh = () => ({active:null, history:[]});
+const dateKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
+const clock = ms => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+};
+const escape = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db = fresh(), legacy = {}, blocked = false, tab = 'sessions';
+let selected = new Date(), month = new Date(selected.getFullYear(),selected.getMonth(),1);
+function read() {
+  try {
+    const raw = localStorage.getItem(key);
+    db = raw === null ? fresh() : JSON.parse(raw);
+    if (!db || !Array.isArray(db.history) || (db.active && !days[db.active.day])) throw Error();
+    legacy = JSON.parse(localStorage.getItem(legacyKey) || '{}').completions || {};
+    blocked = false;
+    $('status').textContent = '';
+  } catch {
+    blocked = true;
+    $('status').textContent = 'Could not read saved sessions. Reload to try again.';
   }
-
-  const completed = key => db.completions[key] || [];
-
-  function updateRoutines() {
-    for (const routine of routines) {
-      const done = completed(today).some(record => record.routineId === routine.id);
-      const checkbox = $(`[data-complete="${routine.id}"]`);
-      checkbox.checked = done;
-      checkbox.disabled = readError;
-    }
+}
+function save(change) {
+  if (blocked) return;
+  const next = structuredClone(db);
+  change(next);
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+    db = next;
+    $('status').textContent = '';
+  } catch {
+    $('status').textContent = 'Could not save this change. Check available storage and try again.';
   }
-
-  function renderCalendar() {
-    const year = calendarMonth.getFullYear(), month = calendarMonth.getMonth();
-    const offset = (calendarMonth.getDay() + 6) % 7;
-    const days = new Date(year, month + 1, 0).getDate();
-    $('#calendarMonth').textContent = calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-    $('#calendarGrid').innerHTML = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => `<span class="weekday">${day}</span>`).join('') +
-      '<span aria-hidden="true"></span>'.repeat(offset) + Array.from({ length: days }, (_, index) => {
-        const date = new Date(year, month, index + 1), key = dayKey(date), records = completed(key);
-        const description = records.length ? records.map(record => record.title).join(', ') : 'No completed routines';
-        return `<button type="button" class="calendar-day${key === today ? ' today' : ''}" data-day="${key}" aria-pressed="${key === selectedDay}"${key === today ? ' aria-current="date"' : ''} aria-label="${esc(dateLabel(date) + ': ' + description)}"><strong>${index + 1}</strong>${records.map(record => `<span class="completed-day">${esc(routines.find(routine => routine.id === record.routineId)?.calendarTitle || record.title)}</span>`).join('')}</button>`;
-      }).join('');
-    renderDay();
-  }
-
-  function renderDay() {
-    $('#dayTitle').textContent = dateLabel(dayDate(selectedDay));
-    const records = completed(selectedDay);
-    $('#dayRoutines').innerHTML = records.length
-      ? `<ul class="completed-routines">${records.map(record => {
-        const timestamp = record.completedAt && new Date(record.completedAt);
-        const time = timestamp && Number.isFinite(timestamp.getTime()) ? `<time datetime="${esc(record.completedAt)}">${esc(timestamp.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</time>` : '';
-        return `<li><span class="completion-mark" aria-hidden="true">✓</span><span>${esc(record.title)}</span>${time}</li>`;
-      }).join('')}</ul>`
-      : '<p>No completed routines.</p>';
-  }
-
-  function refresh() {
-    const currentDay = dayKey(new Date());
-    if (today !== currentDay) {
-      if (selectedDay === today) {
-        selectedDay = currentDay;
-        calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-      }
-      today = currentDay;
-    }
-    read();
-    updateRoutines();
-    renderCalendar();
-  }
-
-  function scheduleMidnight() {
-    clearTimeout(midnightTimer);
-    const now = new Date();
-    midnightTimer = setTimeout(() => {
-      refresh();
-      scheduleMidnight();
-    }, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime() + 100);
-  }
-
-  function showView(calendar) {
-    refresh();
-    $('#routinesView').hidden = calendar;
-    $('#calendarView').hidden = !calendar;
-    $('#routinesTab').setAttribute('aria-pressed', String(!calendar));
-    $('#calendarTab').setAttribute('aria-pressed', String(calendar));
-  }
-
-  for (const routine of routines) {
-    $(`[data-complete="${routine.id}"]`).addEventListener('change', event => {
-      const checked = event.target.checked;
-      refresh();
-      if (readError) return;
-      const next = JSON.parse(JSON.stringify(db));
-      const records = completed(today).filter(record => record.routineId !== routine.id);
-      if (checked) records.push({ routineId: routine.id, title: routine.title, completedAt: completed(today).find(record => record.routineId === routine.id)?.completedAt || new Date().toISOString() });
-      if (records.length) next.completions[today] = records;
-      else delete next.completions[today];
-      try {
-        localStorage.setItem(KEY, JSON.stringify(next));
-        db = next;
-        $('#status').textContent = '';
-      } catch {
-        $('#status').textContent = 'Could not save this completion. Please try again; your checkbox has been restored.';
-      }
-      updateRoutines();
-      renderCalendar();
+  render();
+}
+function dayLabel(i) {return 'Day ' + (i+1);}
+function picker() {
+  const suggested = db.history.length ? (db.history.at(-1).day+1)%3 : 0;
+  const card = (d,i) => `<article class="routine d${i}"><div class="eyebrow">${dayLabel(i)}${i===suggested?' · Up next':''}</div><h2>${d.name}</h2><p>${d.moves.length} exercises</p><button data-start="${i}">Start session</button></article>`;
+  return [suggested,...days.map((_,i)=>i).filter(i=>i!==suggested)].map(i=>card(days[i],i)).join('');
+}
+function session(a) {
+  const d = days[a.day];
+  return `<div class="d${a.day}"><header class="session-head"><div><small>${dayLabel(a.day)}</small><h2>${d.name}</h2><small>${a.done.length} of ${d.moves.length} complete</small></div><div class="elapsed"><small>Elapsed</small><b id="elapsed"></b></div></header>${d.moves.map(id=>{
+    const e = exercise(a.day,id), checked = a.done.includes(id);
+    return `<article class="move ${checked?'done':''}">${drawing(e)}<div><h3>${e.name}</h3><strong>${e.target}</strong><p>${e.cue}</p><div class="controls"><label><input type="checkbox" data-check="${id}" ${checked?'checked':''}>Complete</label>${e.seconds&&!checked?`<button data-hold="${id}" aria-label="Hold timer for ${e.name}">${a.hold?.id===id?'<span id="countdown"></span>':'Timer · '+e.seconds+'s'}</button>`:''}</div></div></article>`;
+  }).join('')}<footer><button data-discard>Discard</button><button class="primary" data-finish ${a.done.length?'':'disabled'}>Finish session</button></footer></div>`;
+}
+function entries(k) {return db.history.filter(s=>s.date===k);}
+function calendar() {
+  const year=month.getFullYear(), m=month.getMonth(), first=(month.getDay()+6)%7, count=new Date(year,m+1,0).getDate(), k=dateKey(selected);
+  const cells = Array.from({length:count},(_,i)=>{
+    const date=new Date(year,m,i+1), key=dateKey(date);
+    const types=[...new Set(entries(key).map(s=>s.day))];
+    const marks=types.map(d=>`<i class="d${d}"></i>`).join('')+((legacy[key]||[]).length?'<i></i>':'');
+    return `<button data-date="${i+1}" aria-label="${date.toDateString()} ${types.map(d=>days[d].name).join(', ')}" aria-pressed="${key===k}" class="${key===dateKey(new Date())?'today':''}">${i+1}<span class="dots">${marks}</span></button>`;
+  }).join('');
+  const sessions=entries(k).map(s=>`<article class="routine d${s.day}"><h3>${days[s.day].name}</h3><p>${new Date(s.start).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})} · ${clock(s.end-s.start)}</p><ul>${s.done.map(id=>`<li>${exercise(s.day,id).name}</li>`).join('')}</ul></article>`);
+  for(const old of legacy[k]||[]) sessions.push(`<article class="routine"><h3>${escape(old.title)}</h3>${old.completedAt?`<p>${new Date(old.completedAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</p>`:''}</article>`);
+  return `<header class="months"><button data-month="-1" aria-label="Previous month">←</button><h2>${month.toLocaleDateString([], {month:'long',year:'numeric'})}</h2><button data-month="1" aria-label="Next month">→</button></header><div class="legend">${days.map((d,i)=>`<span class="d${i}">● ${d.name}</span>`).join('')}</div><div class="grid">${['M','T','W','T','F','S','S'].map(d=>'<small>'+d+'</small>').join('')}${'<span></span>'.repeat(first)}${cells}</div><h2>${selected.toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'})}</h2>${sessions.join('')||'<p>No completed sessions.</p>'}`;
+}
+function tick(){
+  const a=db.active;
+  if (!a || !$('elapsed')) return;
+  $('elapsed').textContent=clock(Date.now()-a.start);
+  const label=$('countdown');
+  if (label && a.hold) label.textContent=Date.now()<a.hold.end ? Math.ceil((a.hold.end-Date.now())/1000)+'s · Stop' : 'Done · Repeat';
+}
+function render(){
+  $('sessions').setAttribute('aria-pressed',String(tab==='sessions'));
+  $('calendar').setAttribute('aria-pressed',String(tab==='calendar'));
+  $('view').innerHTML=blocked?'':tab==='calendar'?calendar():db.active?session(db.active):picker();
+  tick();
+}
+for(const name of ['sessions','calendar']) $(name).onclick=()=>{tab=name; render();};
+$('view').addEventListener('change',event=>{
+  const id=event.target.dataset.check;
+  if(!id || !db.active) return;
+  save(({active})=>{
+    active.done=active.done.filter(item=>item!==id);
+    if(event.target.checked) active.done.push(id);
+    if(active.hold?.id===id) active.hold=null;
+  });
+  document.querySelector('[data-check="'+id+'"]')?.focus({preventScroll:true});
+});
+$('view').addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button) return;
+  const b=button.dataset;
+  if(b.start!==undefined && !db.active) save(state=>{state.active={day:Number(b.start),start:Date.now(),done:[],hold:null};});
+  if(b.hold && db.active) save(({active})=>{
+    const stop=active.hold?.id===b.hold && active.hold.end>Date.now();
+    active.hold=stop?null:{id:b.hold,end:Date.now()+exercise(active.day,b.hold).seconds*1000};
+  });
+  if(b.discard!==undefined && confirm('Discard this unfinished session?')) save(state=>{state.active=null;});
+  if(b.finish!==undefined && db.active?.done.length){
+    if(db.active.done.length<days[db.active.day].moves.length && !confirm('Finish with only the checked exercises?')) return;
+    save(state=>{
+      const {day,start,done}=state.active;
+      state.history.push({day,start,done,end:Date.now(),date:dateKey(new Date(start))});
+      state.active=null;
     });
+    window.scrollTo(0,0);
   }
-
-  $('#routinesTab').addEventListener('click', () => showView(false));
-  $('#calendarTab').addEventListener('click', () => showView(true));
-  $('#calendarGrid').addEventListener('click', event => {
-    const button = event.target.closest('[data-day]');
-    if (!button) return;
-    selectedDay = button.dataset.day;
-    // Keep the clicked date focused for keyboard users.
-    document.querySelectorAll('[data-day]').forEach(day => day.setAttribute('aria-pressed', String(day.dataset.day === selectedDay)));
-    renderDay();
-  });
-  function changeMonth(offset) {
-    calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
-    selectedDay = dayKey(calendarMonth).slice(0, 7) === today.slice(0, 7) ? today : dayKey(calendarMonth);
-    renderCalendar();
+  if(b.month){
+    month=new Date(month.getFullYear(),month.getMonth()+Number(b.month),1);
+    selected=new Date(month); render();
   }
-  $('#monthPrev').addEventListener('click', () => changeMonth(-1));
-  $('#monthNext').addEventListener('click', () => changeMonth(1));
-  $('#calendarToday').addEventListener('click', () => {
-    refresh();
-    selectedDay = today;
-    calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    renderCalendar();
-  });
-  window.addEventListener('focus', () => { refresh(); scheduleMidnight(); });
-  window.addEventListener('pageshow', () => { refresh(); scheduleMidnight(); });
-  window.addEventListener('storage', event => { if (event.key === KEY || event.key === null) refresh(); });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) { refresh(); scheduleMidnight(); }
-  });
-  refresh();
-  scheduleMidnight();
-})();
+  if(b.date){selected=new Date(month.getFullYear(),month.getMonth(),Number(b.date));render();}
+});
+window.addEventListener('storage',event=>{if(!event.key||[key,legacyKey].includes(event.key)){read();render();}});
+read();render();setInterval(tick,250);

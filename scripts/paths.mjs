@@ -29,7 +29,7 @@ export const assets = {
   'meditation-core.js': 'apps/meditation/core.js',
   'mobility.css': 'apps/mobility/styles.css',
   'mobility.js': 'apps/mobility/app.js',
-  'mobility-videos.js': 'apps/mobility/videos.js',
+  'mobility-plan.js': 'apps/mobility/plan.js',
   'workout/app.js': 'apps/workout/app.js',
   'workout/sw.js': 'apps/workout/sw.js',
   'workout/icon.svg': 'apps/workout/icon.svg',
