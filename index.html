@@ -63,6 +63,8 @@
     .backup-actions button, .backup-actions label { cursor: pointer; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: #242d28; color: var(--sage); font: inherit; }
     .backup-actions label:focus-within { outline: 2px solid var(--sage); }
     .backup-actions input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .backup-reminder { margin: 0 0 18px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); font-size: 14px; }
+    .backup-reminder a { color: var(--sage); }
     #backupStatus:empty { display: none; }
   </style>
   <link rel="stylesheet" href="/app-theme.css">
@@ -70,6 +72,7 @@
 <body>
   <main>
     <header><h1>Apps</h1></header>
+    <p class="backup-reminder" id="backupReminder" hidden>Time to back up your app data. <a href="#backup">Go to Backup</a></p>
     <nav aria-label="Apps">
       <ol class="apps">
         <li>

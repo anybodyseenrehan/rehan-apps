@@ -25,3 +25,18 @@ test('hub backs up sub-app data and restores only the keys in the file', async (
   assert.equal(target.get('zuri.potty.v1'), '[]');
   assert.equal(target.get('meditation.settings.v1'), '{"duration":10}');
 });
+
+test('hub reminder becomes due after 14 days and stays out of the backup', async () => {
+  const {makeBackup, backupReminderDue} = await import('../shared/hub-backup.mjs');
+  const data = new Map();
+  const storage = storageFrom(data);
+  const start = Date.UTC(2026, 11, 1);
+  const fortnight = 14 * 24 * 60 * 60 * 1000;
+  assert.equal(backupReminderDue(storage, start), false);
+  assert.equal(data.size, 0);
+  data.set('zuri.potty.v1', '[]');
+  assert.equal(backupReminderDue(storage, start), false);
+  assert.equal(backupReminderDue(storage, start + fortnight - 1), false);
+  assert.equal(backupReminderDue(storage, start + fortnight), true);
+  assert.deepEqual(Object.keys(makeBackup(storage).data), ['zuri.potty.v1']);
+});

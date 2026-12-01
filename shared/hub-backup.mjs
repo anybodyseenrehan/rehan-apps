@@ -1,4 +1,6 @@
 const format = 'personal-app-backup';
+const reminderKey = 'personal-app.backup-reminder.v1';
+const reminderInterval = 14 * 24 * 60 * 60 * 1000;
 const keys = [
   'push-workout-log-v1',
   'mobility.sessions.v1',
@@ -57,8 +59,32 @@ export function restoreBackup(backup, storage, approve) {
   return true;
 }
 
+export function backupReminderDue(storage, now = Date.now()) {
+  if (!keys.some(key => storage.getItem(key) !== null)) return false;
+  const value = storage.getItem(reminderKey);
+  const since = Number(value);
+  if (value === null || !Number.isFinite(since) || since > now) {
+    storage.setItem(reminderKey, String(now));
+    return false;
+  }
+  return now - since >= reminderInterval;
+}
+
 if (typeof document !== 'undefined') {
   const status = document.querySelector('#backupStatus');
+  const reminder = document.querySelector('#backupReminder');
+  const refreshReminder = () => {
+    try {
+      reminder.hidden = !backupReminderDue(localStorage);
+    } catch {
+      reminder.hidden = true;
+    }
+  };
+  refreshReminder();
+  window.addEventListener('pageshow', refreshReminder);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshReminder();
+  });
   document.querySelector('#downloadBackup').onclick = () => {
     try {
       const backup = makeBackup(localStorage);
@@ -70,6 +96,12 @@ if (typeof document !== 'undefined') {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       status.textContent = 'Backup download started.';
+      try {
+        localStorage.setItem(reminderKey, String(Date.parse(backup.exportedAt)));
+        refreshReminder();
+      } catch {
+        status.textContent += ' The reminder could not be reset.';
+      }
     } catch (error) {
       status.textContent = error.message;
     }
@@ -83,6 +115,7 @@ if (typeof document !== 'undefined') {
       const backup = JSON.parse(await file.text());
       if (restoreBackup(backup, localStorage, () => confirm('Replace saved data for the apps included in this backup?'))) {
         status.textContent = 'Backup restored. Reopen any app you already have open.';
+        refreshReminder();
       }
     } catch (error) {
       status.textContent = error.message;
