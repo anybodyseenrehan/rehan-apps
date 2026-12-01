@@ -36,3 +36,24 @@ select { padding: 10px; background: var(--surface); color: #f0f2ee; border: 1px 
 .app-shell .delete-session { color: var(--danger); flex-shrink: 0; background: transparent; }
 .history-empty { padding: 22px; color: var(--muted); font-size: 14px; }
 @media (max-width: 370px) { .view-tabs button { padding: 10px 8px; font-size: 13px; } }
+
+button { min-height: 44px; padding: 8px 12px; color: inherit; background: var(--surface); border: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+button:disabled { opacity: .45; }
+.view-tabs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px; padding: 4px; margin-bottom: 20px; background: var(--field); border-radius: 14px; }
+.view-tabs button { min-width: 0; padding-inline: 2px; background: transparent; border: 0; }
+.view-tabs [aria-pressed=true] { background: var(--control); }
+#status:empty { display: none; }
+#status { color: var(--danger); }
+.calendar-heading { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; gap: 6px; }
+.calendar-heading h2, .calendar-meta p { margin: 0; }
+.calendar-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0; font-size: 13px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; text-align: center; }
+.weekday { padding: 6px 0; font-size: 12px; }
+.calendar-day { display: grid; grid-template-rows: auto 1fr; justify-items: center; align-items: start; gap: 4px; min-width: 0; min-height: 54px; padding: 7px 1px; font-variant-numeric: tabular-nums; }
+.calendar-day strong { font-weight: 550; }
+.completed-day { font-size: 11px; line-height: 1.2; color: var(--sage); overflow-wrap: anywhere; max-width: 100%; }
+.calendar-day.today { border-color: var(--sage); }
+.calendar-day[aria-pressed=true] { background: var(--control); box-shadow: inset 0 0 0 1px var(--sage); }
+.day-detail { margin-top: 18px; border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 16px; }
+.day-detail h2, .day-detail p { margin: 0; }
+.day-detail p { margin-top: 8px; }
