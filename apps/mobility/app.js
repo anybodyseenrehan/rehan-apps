@@ -55,13 +55,14 @@ function calendar() {
   const year=month.getFullYear(), m=month.getMonth(), first=(month.getDay()+6)%7, count=new Date(year,m+1,0).getDate(), k=dateKey(selected);
   const cells = Array.from({length:count},(_,i)=>{
     const date=new Date(year,m,i+1), key=dateKey(date);
-    const types=[...new Set(entries(key).map(s=>s.day))];
-    const marks=types.map(d=>`<i class="d${d}"></i>`).join('')+((legacy[key]||[]).length?'<i></i>':'');
-    return `<button data-date="${i+1}" aria-label="${date.toDateString()} ${types.map(d=>days[d].name).join(', ')}" aria-pressed="${key===k}" class="${key===dateKey(new Date())?'today':''}">${i+1}<span class="dots">${marks}</span></button>`;
+    const labels = entries(key).map(s => ({name: days[s.day].name, color: 'd' + s.day}));
+    for (const record of legacy[key] || []) labels.push({name: record.title, color: ''});
+    const badges = labels.map(({name,color}) => `<span class="calendar-badge ${color}">${escape(name)}</span>`).join('');
+    return `<button data-date="${i+1}" aria-label="${date.toDateString()} ${escape(labels.map(label => label.name).join(', '))}" aria-pressed="${key===k}" class="${key===dateKey(new Date())?'today':''}"><strong>${i+1}</strong>${badges}</button>`;
   }).join('');
   const sessions=entries(k).map(s=>`<article class="routine d${s.day}"><h3>${days[s.day].name}</h3><p>${new Date(s.start).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})} · ${clock(s.end-s.start)}</p><ul>${s.done.map(id=>`<li>${exercise(s.day,id).name}</li>`).join('')}</ul></article>`);
   for(const old of legacy[k]||[]) sessions.push(`<article class="routine"><h3>${escape(old.title)}</h3>${old.completedAt?`<p>${new Date(old.completedAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</p>`:''}</article>`);
-  return `<header class="months"><button data-month="-1" aria-label="Previous month">←</button><h2>${month.toLocaleDateString([], {month:'long',year:'numeric'})}</h2><button data-month="1" aria-label="Next month">→</button></header><div class="legend">${days.map((d,i)=>`<span class="d${i}">● ${d.name}</span>`).join('')}</div><div class="grid">${['M','T','W','T','F','S','S'].map(d=>'<small>'+d+'</small>').join('')}${'<span></span>'.repeat(first)}${cells}</div><h2>${selected.toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'})}</h2>${sessions.join('')||'<p>No completed sessions.</p>'}`;
+  return `<header class="months"><button data-month="-1" aria-label="Previous month">←</button><h2>${month.toLocaleDateString([], {month:'long',year:'numeric'})}</h2><button data-month="1" aria-label="Next month">→</button></header><div class="grid">${['M','T','W','T','F','S','S'].map(d=>'<small>'+d+'</small>').join('')}${'<span></span>'.repeat(first)}${cells}</div><h2>${selected.toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'})}</h2>${sessions.join('')||'<p>No completed sessions.</p>'}`;
 }
 function tick(){
   const a=db.active;
