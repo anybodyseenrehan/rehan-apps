@@ -57,6 +57,13 @@
     @media (hover: hover) { .app:hover { background: #242d28; border-color: #485345; } }
     @media (max-width: 420px) { .apps { gap: 12px; } .app { padding: 18px; } h2 { font-size: 17px; } .title { gap: 6px; } }
     @media (prefers-reduced-motion: reduce) { .app { transition: none; } }
+    .backup { margin-top: 24px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+    .backup p { color: var(--muted); font-size: 14px; }
+    .backup-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .backup-actions button, .backup-actions label { cursor: pointer; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: #242d28; color: var(--sage); font: inherit; }
+    .backup-actions label:focus-within { outline: 2px solid var(--sage); }
+    .backup-actions input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    #backupStatus:empty { display: none; }
   </style>
   <link rel="stylesheet" href="/app-theme.css">
 </head>
@@ -106,6 +113,16 @@
         <li><a class="app" href="/halifax/"><span class="icon" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="m5 19 15-13 15 13M10 16v18h20V16M17 34V23h6v11"/></svg></span><div class="title"><h2>Halifax</h2><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></div></a></li>
       </ol>
     </nav>
+    <section class="backup" id="backup" aria-labelledby="backupTitle">
+      <h2 id="backupTitle">Backup</h2>
+      <p>Download all app data saved in this browser.</p>
+      <div class="backup-actions">
+        <button id="downloadBackup" type="button">Download backup</button>
+        <label>Restore backup<input id="restoreBackup" type="file" accept="application/json,.json"></label>
+      </div>
+      <p id="backupStatus" role="status"></p>
+    </section>
   </main>
+  <script type="module" src="/hub-backup.mjs"></script>
 </body>
 </html>

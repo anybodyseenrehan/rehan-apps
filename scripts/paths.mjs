@@ -17,6 +17,7 @@ export const assets = {
   'halifax.js': 'apps/halifax/app.js',
   'halifax.css': 'apps/halifax/styles.css',
   'app-theme.css': 'shared/theme.css',
+  'hub-backup.mjs': 'shared/hub-backup.mjs',
   'hub.webmanifest': 'shared/hub.webmanifest',
   'hub-icon.png': 'shared/assets/hub-icon.png',
   'zuri-icon.png': 'apps/zuri/icon.png',

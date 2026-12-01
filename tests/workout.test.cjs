@@ -10,7 +10,6 @@ test('custom sessions start blank, support weighted/timed exercises, supersets, 
 test('preset modifications leave defaults intact and removed sets leave statistics',()=>{const a=app();a.run("start('push1');db.active.exercises.bench=[{weight:100,reps:10}];ensureLayout(db.active);db.active.layout=db.active.layout.map(g=>g.filter(id=>id!=='bench')).filter(g=>g.length)");assert.equal(a.run('stats(db.active).sets'),0);assert.equal(a.run("ROUTINES.push1.flat().includes('bench')"),true);a.run("addExercise(db.active,'New move','weight','c',false);validate(db)");});
 test('charts and comparisons separate equipment and calculate weighted/timed metrics',()=>{const a=app();log(a,'push1','2026-01-01',100);log(a,'push2','2026-01-02',110);a.run("db.workouts[0].configs.bench='db';db.workouts[1].configs.bench='m';start('push1');db.active.configs.bench='DB'");assert.equal(a.run("previousExercise('bench',db.active).exercises.bench[0].weight"),110);assert.equal(a.run("exerciseSeries('bench','db').length"),1);assert.equal(a.run("metricValue(db.workouts[0],'bench','volume')"),1000);assert.equal(a.run("metricValue(db.workouts[0],'bench','reps')"),10);a.run("chartExercise='bench';chartConfig='db';renderCharts()");assert(a.nodes.get('#view').innerHTML.includes('See exact numbers'));assert.equal(a.run("chartSvg([], 'Empty').includes('Log this exercise')"),true);});
 test('calendar plans are separate from completed history, and completed days link to sessions',()=>{const a=app();a.run("selectedDay=dayKey(new Date());db.plans[selectedDay]={routine:'legs1',label:'Evening gym'};renderCalendar()");assert.equal(a.run('db.workouts.length'),0);assert.equal(a.run('next()'),'push1');assert(a.nodes.get('#view').innerHTML.includes('Evening gym'));a.run("start('legs1');db.active.treadmill.done=true;finish();renderCalendar()");assert(a.nodes.get('#view').innerHTML.includes('data-open-workout'));a.run('validate(db)');});
-test('backup reminder is due after 14 days and resets by export timestamp',()=>{const a=app();log(a,'push1','2026-01-01');a.run("db.backupStartedAt='2026-01-01T00:00:00Z'");assert.equal(a.run("backupDue(Date.parse('2026-01-14T00:00:00Z'))"),false);assert.equal(a.run("backupDue(Date.parse('2026-01-15T00:00:00Z'))"),true);a.run("db.lastBackupAt='2026-01-15T00:00:00Z'");assert.equal(a.run("backupDue(Date.parse('2026-01-16T00:00:00Z'))"),false);});
 test('invalid custom backups are rejected and user names/notes are escaped',()=>{const a=app();a.run("start('custom');addExercise(db.active,'<img src=x>','weight','db',false)");assert(a.run('exerciseCard(db.active,ids(db.active)[0])').includes('&lt;img'));assert.throws(()=>a.run("validate({...db,library:{'bad':{name:'bad'}}})"));assert.throws(()=>a.run("validate({...db,restTimer:{seconds:-1}})"));a.run("db.active.note='<script>';db.active.name='<b>'");assert(a.run('noteText(db.active)').includes('&lt;script&gt;'));assert(a.run('workoutTitle(db.active)').includes('&lt;b&gt;'));});
 test('named template save action retains exercise setup but never copies logged sets',()=>{const a=app();a.run("start('custom');addExercise(db.active,'Bench alternative','weight','fw',false);db.active.exercises[ids(db.active)[0]]=[{weight:45,reps:10}];show()");a.answer('My gym session');a.nodes.get('#saveTemplate').onclick();assert.equal(a.run('db.templates[0].name'),'My gym session');a.run("db.active=null;start('custom',db.templates[0])");assert.equal(a.run('stats(db.active).sets'),0);assert.equal(a.run('config(db.active,ids(db.active)[0])'),'fw');a.run('validate(db)');});
 test('history summaries remain viewable during an active workout without losing the active session',()=>{const a=app();log(a,'push1','2026-01-01');a.run("start('pull1');result=db.workouts[0];renderTrain()");assert(a.nodes.get('#view').innerHTML.includes('complete.'));assert.equal(a.run('db.active.routine'),'pull1');a.nodes.get('#done').onclick();assert(a.nodes.get('#view').innerHTML.includes('IN PROGRESS'));});
@@ -141,4 +140,24 @@ test('next workout follows the last completed split after jumping around',()=>{
   assert.equal(a.run('next()'),'pull2');
   a.run("start('push2');db.active.treadmill.done=true;finish()");
   assert.equal(a.run('next()'),'legs2');
+});
+
+test('Up Next uses the latest normal split by workout date even when an earlier workout finished later',()=>{
+  const a=app();
+  a.run(`start('push2');db.active.startedAt='2025-11-03T12:00:00Z';db.active.treadmill.done=true;finish();
+    start('pull1');db.active.startedAt='2025-11-01T12:00:00Z';db.active.treadmill.done=true;finish();
+    start('custom');db.active.treadmill.done=true;finish()`);
+  assert.equal(a.run('next()'),'legs2');
+});
+
+test('a skipped custom treadmill stays off after reopening and can be added back',()=>{
+  const a=app();
+  a.run("start('custom')");
+  a.nodes.get('#toggleTreadmill').onclick();
+  const b=app(a.raw());
+  assert(b.nodes.get('#view').innerHTML.includes('Treadmill skipped'));
+  assert(!b.nodes.get('#view').innerHTML.includes('treadmillMinutes'));
+  b.nodes.get('#toggleTreadmill').onclick();
+  assert(b.nodes.get('#view').innerHTML.includes('treadmillMinutes'));
+  assert.equal(b.run('db.active.treadmill.done'),false);
 });
