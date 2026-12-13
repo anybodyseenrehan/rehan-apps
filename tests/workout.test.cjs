@@ -161,3 +161,17 @@ test('a skipped custom treadmill stays off after reopening and can be added back
   assert(b.nodes.get('#view').innerHTML.includes('treadmillMinutes'));
   assert.equal(b.run('db.active.treadmill.done'),false);
 });
+
+test('the custom workout pencil renames the session and the calendar shows its saved name',()=>{
+  const a=app();
+  a.run("start('custom')");
+  const header=a.nodes.get('#view').innerHTML.match(/<h2>.*?<\/h2>/)[0];
+  assert(header.includes('id="renameWorkout"'));
+  assert(!header.includes('data-note'));
+  a.answer('  Upper & Arms  ');
+  a.nodes.get('#renameWorkout').onclick();
+  const reopened=app(a.raw());
+  assert.equal(reopened.run('db.active.name'),'Upper & Arms');
+  reopened.run("db.active.treadmill.done=true;finish();tab='calendar';show()");
+  assert.match(reopened.nodes.get('#view').innerHTML, /class="completed-day split-custom"[^>]*>Upper &amp; Arms<\/span>/);
+});
