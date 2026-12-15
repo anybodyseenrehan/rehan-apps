@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('apps/workout/app.js','utf8');
-function app(saved=null){const nodes=new Map(),listeners=new Map();let raw=saved,answer=null;const node=()=>({textContent:'',innerHTML:'',value:'',hidden:true,checked:false,classList:{toggle(){}},dataset:{}});const c={console,Date,structuredClone,crypto:require('node:crypto').webcrypto,localStorage:{getItem:()=>raw,setItem:(k,v)=>raw=v},document:{querySelector:s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll:s=>listeners.get(s)||[]},navigator:{},clearInterval(){},setInterval(){},setTimeout(){},window:{scrollTo(){}},prompt:()=>answer,confirm:()=>true,alert(){}};vm.createContext(c);vm.runInContext(source,c);return {run:s=>vm.runInContext(s,c),nodes,listeners,answer:v=>answer=v,raw:()=>raw};}
+function app(saved=null){const nodes=new Map(),listeners=new Map();let raw=saved,answer=null;const node=()=>({textContent:'',innerHTML:'',value:'',hidden:true,checked:false,focus(){},setAttribute(key,value){this[key]=value;},classList:{toggle(){}},dataset:{}});const c={console,Date,structuredClone,crypto:require('node:crypto').webcrypto,localStorage:{getItem:()=>raw,setItem:(k,v)=>raw=v},document:{querySelector:s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll:s=>listeners.get(s)||[]},navigator:{},clearInterval(){},setInterval(){},setTimeout(){},window:{scrollTo(){}},prompt:()=>answer,confirm:()=>true,alert(){}};vm.createContext(c);vm.runInContext(source,c);return {run:s=>vm.runInContext(s,c),nodes,listeners,answer:v=>answer=v,raw:()=>raw};}
 function log(a,r,date,weight=100){a.run(`result=null;start('${r}');db.active.startedAt='${date}';db.active.exercises.bench=[{weight:${weight},reps:10}];db.active.completedAt='${date}';db.workouts.push(db.active);db.active=null;`);}
 test('original logs migrate without loss and original backups validate',()=>{const old={schemaVersion:1,workouts:[{id:'old',routine:'push',startedAt:'2026-01-01',completedAt:'2026-01-02',treadmill:{done:true},exercises:{bench:[{weight:50,reps:8}],triceps:[],delts:[],plank:[]}}],active:null};const a=app(JSON.stringify(old));assert.equal(a.run('readError'),false);assert.equal(a.run('db.schemaVersion'),3);assert.equal(a.run('db.workouts[0].exercises.bench[0].weight'),50);assert.equal(a.run('next()'),'legs1');a.run('validate(db)');});
 test('custom sessions start blank, support weighted/timed exercises, supersets, persistence, summaries and reuse',()=>{const a=app();a.run("start('custom')");assert.equal(a.run('ids(db.active).length'),0);a.run("addExercise(db.active,'Incline Press','weight','db',false);addExercise(db.active,'Hollow Hold','timed','bw',true)");assert.equal(a.run('db.active.layout.length'),1);assert.equal(a.run('db.active.layout[0].length'),2);a.run("db.active.note='Strong day';db.active.name='My session';for(const id of ids(db.active))db.active.exercises[id]=timed(id)?[{seconds:45}]:[{weight:40,reps:12}];finish()");assert.equal(a.run('db.workouts.length'),1);assert.equal(a.run('stats(db.workouts[0]).volume'),480);assert(a.nodes.get('#view').innerHTML.includes('Strong day'));assert(a.nodes.get('#view').innerHTML.includes('Exercise trends'));assert.equal(a.run('next()'),'push1');a.run('validate(db)');const b=app(a.raw());assert.equal(b.run('readError'),false);assert.equal(b.run('db.workouts[0].name'),'My session');b.run("start('custom',{name:'Reuse',layout:db.workouts[0].layout,configs:db.workouts[0].configs})");assert.equal(b.run('ids(db.active).length'),2);assert.equal(b.run('stats(db.active).sets'),0);assert.equal(b.run('db.active.name'),'Reuse');});
@@ -150,16 +150,68 @@ test('Up Next uses the latest normal split by workout date even when an earlier 
   assert.equal(a.run('next()'),'legs2');
 });
 
-test('a skipped custom treadmill stays off after reopening and can be added back',()=>{
+test('treadmill starts open, can be collapsed manually, and closes after completion',()=>{
   const a=app();
-  a.run("start('custom')");
-  a.nodes.get('#toggleTreadmill').onclick();
-  const b=app(a.raw());
-  assert(b.nodes.get('#view').innerHTML.includes('Treadmill skipped'));
-  assert(!b.nodes.get('#view').innerHTML.includes('treadmillMinutes'));
-  b.nodes.get('#toggleTreadmill').onclick();
-  assert(b.nodes.get('#view').innerHTML.includes('treadmillMinutes'));
-  assert.equal(b.run('db.active.treadmill.done'),false);
+  a.run("start('legs1')");
+  const view=a.nodes.get('#view');
+  const toggle=a.nodes.get('#treadmillDisclosure');
+  const details=a.nodes.get('#treadmillDetails');
+  assert.match(view.innerHTML,/id="treadmillDisclosure" aria-expanded="true"/);
+  details.hidden=false;
+  toggle.onclick();
+  assert(details.hidden);
+  assert.equal(toggle['aria-expanded'],'false');
+  a.run('renderActive()');
+  assert.match(view.innerHTML,/id="treadmillDisclosure" aria-expanded="false"/);
+  toggle.onclick();
+  assert.equal(details.hidden,false);
+  a.nodes.get('#treadmillMinutes').oninput({target:{value:'12.5'}});
+  a.nodes.get('#treadmill').onclick();
+  assert.match(view.innerHTML,/id="treadmillDisclosure" aria-expanded="false"/);
+  const reopened=app(a.raw());
+  assert.match(reopened.nodes.get('#view').innerHTML,/id="treadmillDisclosure" aria-expanded="false"/);
+  assert.equal(reopened.run('db.active.treadmill.targetSeconds'),750);
+  reopened.nodes.get('#treadmill').onclick();
+  assert.match(reopened.nodes.get('#view').innerHTML,/id="treadmillDisclosure" aria-expanded="true"/);
+  assert.equal(reopened.run('db.active.treadmill.done'),false);
+});
+
+test('treadmill can be skipped and restored on both custom and preset workouts',()=>{
+  for(const routine of ['custom','push1']){
+    const a=app();
+    a.run(`start('${routine}')`);
+    a.nodes.get('#treadmillSpeed').oninput({target:{value:'3.5'}});
+    a.nodes.get('#toggleTreadmill').onclick();
+    const b=app(a.raw());
+    const view=b.nodes.get('#view');
+    assert.match(view.innerHTML,/id="treadmillDisclosure" aria-expanded="false"/);
+    assert(view.innerHTML.includes('Treadmill skipped'));
+    assert(!view.innerHTML.includes('treadmillMinutes'));
+    b.nodes.get('#toggleTreadmill').onclick();
+    assert.match(view.innerHTML,/id="treadmillDisclosure" aria-expanded="true"/);
+    assert(view.innerHTML.includes('treadmillMinutes'));
+    assert.equal(b.run('db.active.treadmill.done'),false);
+    assert.equal(b.run('db.active.treadmill.speed'),3.5);
+  }
+});
+
+test('exercise reordering and removal are available inside the closed options menu',()=>{
+  const a=app(),move={dataset:{exDown:'bench'}},remove={dataset:{exRemove:'bench'}};
+  a.listeners.set('[data-ex-down]',[move]);
+  a.listeners.set('[data-ex-remove]',[remove]);
+  a.run("start('push1')");
+  const html=a.run("exerciseCard(db.active,'bench')");
+  const menu=html.match(/<details class="exercise-tools" name="exercise-options">([\s\S]*?)<\/details>/)?.[1];
+  assert(menu);
+  assert.match(menu,/aria-label="Options for Flat Bench"/);
+  assert.match(menu,/data-ex-up="bench">Move up/);
+  assert.match(menu,/data-ex-down="bench">Move down/);
+  assert.match(menu,/data-ex-remove="bench">Remove exercise/);
+  move.onclick();
+  assert.equal(a.run('db.active.layout[1][0]'),'bench');
+  remove.onclick();
+  assert.equal(a.run("ids(db.active).includes('bench')"),false);
+  assert.equal(a.run('ROUTINES.push1[0][0]'),'bench');
 });
 
 test('the custom workout pencil renames the session and the calendar shows its saved name',()=>{

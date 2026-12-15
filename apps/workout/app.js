@@ -12,6 +12,7 @@ legs2:[['press','calf'],['rdl'],['abs'],['curl']]
 const CYCLE=['push1','legs1','pull1','rest1','push2','legs2','pull2','rest2'];
 let db={schemaVersion:3,workouts:[],active:null,restAfter:null},tab='train',group=null,timer=null,result=null,readError=false;
 let editingWorkout=null, exerciseHistory=null, workoutParked=false;
+const treadmillDisclosure = new WeakMap();
 const editorWorkout=()=>tab==='edit'?editingWorkout:db.active;
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const title=id=>id==='custom'?'Custom':id==='push'?'Push (original)':id?.startsWith('rest')?'Rest':id?.replace(/^(push|pull|legs)([12])$/,(s,g,n)=>g[0].toUpperCase()+g.slice(1)+' '+n)||'Workout';
@@ -90,9 +91,43 @@ function stats(w){let sets=0,reps=0,volume=0;for(const id of ids(w))for(const s 
 function show(){clearInterval(timer);timer=null;$('#count').textContent=db.workouts.length||'';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.id===({train:'trainTab',history:'historyTab',charts:'chartsTab',calendar:'calendarTab'}[tab])));if(tab==='exerciseHistory')renderExerciseHistory();else if(tab==='edit')renderActive();else if(tab==='train')renderTrain();else if(tab==='history')renderHistory();else if(tab==='charts')renderCharts();else if(tab==='calendar')renderCalendar();if(db.active&&!timer)timer=setInterval(updateClock,1000);}
 function renderTrain(){if(result)return renderResult(result);if(db.active)return workoutParked?renderResumeWorkout():renderActive();const suggestion=next();$('#view').innerHTML=`<section class="hero"><span class="chip">Up next</span><h1>${title(suggestion)}</h1><p>${suggestion.startsWith('rest')?'Recovery day':'Next in your rotation'}</p>${suggestion.startsWith('rest')?'<button class="primary" id="rest">Skip rest day</button>':`<button class="primary" data-start="${suggestion}">Start workout</button>`}</section>${weeklyOverview()}<h2>Routines</h2><div class="choices">${['push','pull','legs','custom'].map(g=>`<button class="${group===g?'dark':''}" data-group="${g}">${g==='custom'?'Custom':title(g+'1').slice(0,-2)}</button>`).join('')}</div>${group==='custom'?customChoices():group?`<div class="card"><h2>${group[0].toUpperCase()+group.slice(1)}</h2>${[1,2].map(n=>`<button class="variation" data-start="${group+n}"><strong>${title(group+n)}</strong><span class="muted">Treadmill · ${ROUTINES[group+n].map(g=>g.map(id=>NAMES[id]).join(' + ')).join(' · ')}</span></button>`).join('')}</div>`:''}`;document.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>{group=b.dataset.group;show();});document.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));bindTemplateStarts();if($('#rest'))$('#rest').onclick=skipRestDay;}
 function start(routine,template=null){if(readError)return;if(db.active){resumeWorkout();return;}workoutParked=false;const layout=structuredClone(template?.layout||ROUTINES[routine]||[]);db.active={id:crypto.randomUUID(),routine,name:template?.name||(routine==='custom'?'Custom workout':undefined),layout,startedAt:new Date().toISOString(),treadmill:{done:false,targetSeconds:600,speed:'',incline:'',speedUnit:'km/h'},note:'',configs:Object.fromEntries(layout.flat().map(id=>[id,template?.configs?.[id]??lastConfig(id)])),exercises:Object.fromEntries(layout.flat().map(id=>[id,[]]))};if(!persist()){db.active=null;}result=null;tab='train';show();}
-function renderActive(){const w=editorWorkout(), editing=tab==='edit';if(w.treadmill.targetSeconds===undefined)w.treadmill.targetSeconds=600;if(!w.configs){w.configs=Object.fromEntries(ids(w).map(id=>[id,lastConfig(id)]));persist();}const groups=workoutLayout(w);$('#view').innerHTML=`<div class="session"><div><span class="tag">${editing?'EDIT WORKOUT':'IN PROGRESS'}</span><h2>${workoutTitle(w)} ${w.routine==='custom'?'<button type="button" class="note-pencil" id="renameWorkout" aria-label="Rename workout" title="Rename workout">✎</button>':noteButton(w)}</h2></div><span class="timer" id="sessionClock">${editing?duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt)): ''}</span></div>${noteText(w)}${locationField(w)}${w.routine==='custom'?'<div class="actions session-tools"><button id="blankWorkout">Clear exercise list</button><button id="saveTemplate">Save as template</button></div>':''}${treadmillPanel(w)}${groups.map(g=>`<div class="${g.length>1?'superset':''}">${g.length>1?'<span class="tag">Superset</span>':''}${g.filter(id=>id!=='backHold'||!ids(w).includes('back')).map(id=>exerciseCard(w,id)).join('')}</div>`).join('')}${exerciseBuilder(w)}<p id="finishError" class="error" hidden></p><button class="end" id="finish">${editing?'Save changes':'Finish workout'}</button><div class="actions"><button class="quiet" id="leaveWorkout">${editing?'Cancel edit':'Leave and resume later'}</button>${editing?'':'<button class="quiet" id="discard">Discard workout</button>'}</div>`;document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.add].push(timed(b.dataset.add)?{seconds:''}:{weight:'',reps:''});persist();show();});document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.remove].splice(+b.dataset.index,1);persist();show();});document.querySelectorAll('[data-field]').forEach(i=>i.oninput=()=>{w.exercises[i.dataset.ex][+i.dataset.index][i.dataset.field]=i.value===''?'':Number(i.value)*Number(i.dataset.scale||1);persist();});bindExerciseNotes(w);bindBackModes(w);bindTreadmill(w);$('#finish').onclick=finish;$('#leaveWorkout').onclick=leaveWorkout;if(!editing)$('#discard').onclick=()=>{if(confirm('Discard this workout and its sets?')){const old=db.active;db.active=null;if(!persist())db.active=old;show();}};bindNotes();bindConfigs(w);bindSessionTools(w);bindLocation(w);bindExerciseHistory();if(!editing)bindPlank(w);updateClock();}
+function renderActive(){const w=editorWorkout(), editing=tab==='edit';if(w.treadmill.targetSeconds===undefined)w.treadmill.targetSeconds=600;if(!w.configs){w.configs=Object.fromEntries(ids(w).map(id=>[id,lastConfig(id)]));persist();}const groups=workoutLayout(w);$('#view').innerHTML=`<div class="session"><div><span class="tag">${editing?'EDIT WORKOUT':'IN PROGRESS'}</span><h2>${workoutTitle(w)} ${w.routine==='custom'?'<button type="button" class="note-pencil" id="renameWorkout" aria-label="Rename workout" title="Rename workout">✎</button>':noteButton(w)}</h2></div><span class="timer" id="sessionClock">${editing?duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt)): ''}</span></div>${noteText(w)}${locationField(w)}${w.routine==='custom'?'<div class="actions session-tools"><button id="blankWorkout">Clear exercise list</button><button id="saveTemplate">Save as template</button></div>':''}${treadmillPanel(w)}${groups.map(g=>`<div class="${g.length>1?'superset':''}">${g.length>1?'<span class="tag">Superset</span>':''}${g.filter(id=>id!=='backHold'||!ids(w).includes('back')).map(id=>exerciseCard(w,id)).join('')}</div>`).join('')}${exerciseBuilder(w)}<p id="finishError" class="error" hidden></p><button class="end" id="finish">${editing?'Save changes':'Finish workout'}</button><div class="actions"><button class="quiet" id="leaveWorkout">${editing?'Cancel edit':'Leave and resume later'}</button>${editing?'':'<button class="quiet" id="discard">Discard workout</button>'}</div>`;document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.add].push(timed(b.dataset.add)?{seconds:''}:{weight:'',reps:''});persist();show();});document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.remove].splice(+b.dataset.index,1);persist();show();});document.querySelectorAll('[data-field]').forEach(i=>i.oninput=()=>{w.exercises[i.dataset.ex][+i.dataset.index][i.dataset.field]=i.value===''?'':Number(i.value)*Number(i.dataset.scale||1);persist();});bindExerciseNotes(w);bindBackModes(w);bindTreadmill(w);$('#finish').onclick=finish;$('#leaveWorkout').onclick=leaveWorkout;if(!editing)$('#discard').onclick=()=>{if(confirm('Discard this workout and its sets?')){const old=db.active;db.active=null;if(!persist())db.active=old;show();}};bindNotes();bindConfigs(w);bindSessionTools(w);bindExerciseMenus();bindLocation(w);bindExerciseHistory();if(!editing)bindPlank(w);updateClock();}
 function lastTime(id,prev){if(!prev)return '<div class="previous previous-empty">No previous sets</div>';const sets=prev.exercises[id];return `<aside class="previous" aria-label="Previous ${exerciseLabel(id)} performance"><div class="previous-heading"><strong>LAST TIME${config(prev,id)?` (${esc(config(prev,id))})`:""} · ${sets.length} ${sets.length===1?'SET':'SETS'}</strong><span>${date(prev.startedAt)}</span></div><div class="previous-sets">${sets.map((s,i)=>`<span><small>${i+1}</small> ${timed(id)?holdLabel(id,s.seconds):`<b>${s.weight} lb</b> × ${s.reps} reps`}</span>`).join('')}</div>${exerciseNoteText(prev,id)}</aside>`;}
-function genericExerciseCard(w,id){const prev=previousExercise(id,w);return `<section class="card"><div class="exercise-heading"><h2>${exerciseLabel(id)}</h2><button class="exercise-config" data-config="${id}" aria-label="Edit ${exerciseLabel(id)} equipment">(${esc(config(w,id))})</button><div class="exercise-tools"><button class="quiet" data-ex-up="${id}" aria-label="Move ${exerciseLabel(id)} up">↑</button><button class="quiet" data-ex-down="${id}" aria-label="Move ${exerciseLabel(id)} down">↓</button><button class="quiet" data-ex-remove="${id}" aria-label="Remove ${exerciseLabel(id)} exercise" title="Remove exercise">×</button></div></div>${id==='backHold'?backExtensionPreview(w):lastTime(id,prev)}${id==='plank'&&tab!=='edit'?plankPanel(w):''}${exerciseSetFields(w,id)}${exerciseActions(w,id)}</section>`;}
+function exerciseHeading(w,id){
+  const name=exerciseLabel(id);
+  return `<div class="exercise-heading">
+    <h2>${name}</h2>
+    <button class="exercise-config" data-config="${id}" aria-label="Edit ${name} equipment">(${esc(config(w,id))})</button>
+    <details class="exercise-tools" name="exercise-options">
+      <summary aria-label="Options for ${name}"><span aria-hidden="true">⋯</span></summary>
+      <div class="exercise-options">
+        <button type="button" class="quiet" data-ex-up="${id}">Move up</button>
+        <button type="button" class="quiet" data-ex-down="${id}">Move down</button>
+        <button type="button" class="quiet" data-ex-remove="${id}">Remove exercise</button>
+      </div>
+    </details>
+  </div>`;
+}
+
+function bindExerciseMenus(){
+  const view=$('#view');
+  view.onclick=event=>{
+    const openMenu=view.querySelector('.exercise-tools[open]');
+    if(openMenu&&!openMenu.contains(event.target))openMenu.open=false;
+  };
+  view.onkeydown=event=>{
+    if(event.key!=='Escape')return;
+    const openMenu=view.querySelector('.exercise-tools[open]');
+    if(!openMenu)return;
+    openMenu.open=false;
+    openMenu.querySelector('summary').focus();
+  };
+}
+
+function genericExerciseCard(w,id){
+  const prev=previousExercise(id,w);
+  return `<section class="card">${exerciseHeading(w,id)}${id==='backHold'?backExtensionPreview(w):lastTime(id,prev)}${id==='plank'&&tab!=='edit'?plankPanel(w):''}${exerciseSetFields(w,id)}${exerciseActions(w,id)}</section>`;
+}
 function updateClock(){updatePlank();if(!db.active)return;if(tab==='train'&&$('#sessionClock'))$('#sessionClock').textContent=duration(Date.now()-Date.parse(db.active.startedAt));}
 function finish(){if(tab!=='edit')updatePlank();const active=editorWorkout(),w=structuredClone(active);for(const id of ids(w))w.exercises[id]=w.exercises[id].filter(set=>Object.values(set).some(v=>v!==''));for(const id of ids(w))for(const s of w.exercises[id]){const required=timed(id)?['seconds']:['weight','reps'];if(required.some(k=>s[k]===''||!Number.isFinite(s[k])||s[k]<0)||(timed(id)?s.seconds<=0||(id!=='backHold'&&!Number.isInteger(s.seconds)):s.reps<=0||!Number.isInteger(s.reps*2))){$('#finishError').hidden=false;$('#finishError').textContent='Complete or remove every added set. Reps must be positive in steps of 0.5; seconds must be positive whole numbers.';return;}}if(w.treadmill.done&&!(w.treadmill.targetSeconds>0)){ $('#finishError').hidden=false;$('#finishError').textContent='Enter the treadmill duration or unmark it as complete.';return;}if(!stats(w).sets&&!w.treadmill.done){$('#finishError').hidden=false;$('#finishError').textContent=w.treadmill.skipped?'Log at least one set to finish.':'Log at least one set or mark your treadmill complete.';return;}ensureLayout(w);w.layout=w.layout.map(g=>g.filter(id=>w.exercises[id].length)).filter(g=>g.length);for(const id of Object.keys(w.exercises))if(!ids(w).includes(id)){delete w.exercises[id];if(w.configs)delete w.configs[id];}if(w.plankTimer){if(!ids(w).includes('plank'))delete w.plankTimer;else{w.plankTimer.elapsed=plankState(w.plankTimer).elapsed;w.plankTimer.startedAt=null;}}if(tab==='edit'){saveWorkoutEdit(w);return;}w.completedAt=new Date().toISOString();w.durationMs=Math.max(0,Date.parse(w.completedAt)-Date.parse(w.startedAt));db.workouts.push(w);db.active=null;if(!persist()){db.workouts.pop();db.active=active;return;}result=w;show();window.scrollTo(0,0);}
 function progress(w){return ids(w).filter(id=>w.exercises[id].length).map(id=>{const p=previousExercise(id,w),sets=w.exercises[id];if(!p)return `<p><strong>${exerciseName(w,id)}</strong><br><span class="muted">Baseline recorded</span></p>`;const before=p.exercises[id],metric=timed(id)?'seconds':'weight',best=Math.max(...sets.map(s=>s[metric])),old=Math.max(...before.map(s=>s[metric])),delta=best-old;const repsAtBest=timed(id)?null:Math.max(...sets.filter(s=>s.weight===best).map(s=>s.reps));const oldReps=timed(id)?null:Math.max(...before.filter(s=>s.weight===best).map(s=>s.reps));const historical= db.workouts.filter(x=>x.id!==w.id&&Date.parse(x.startedAt)<Date.parse(w.startedAt)&&ids(x).includes(id)&&equipmentKey(config(x,id))===equipmentKey(config(w,id))).flatMap(x=>x.exercises[id]||[]);const pr=historical.length&&best>Math.max(...historical.map(s=>s[metric]));return `<p><strong>${exerciseName(w,id)} ${pr?'<span class="badge">New best ★</span>':''}</strong><br><span class="muted">Best ${timed(id)?'hold':'weight'}: ${best} ${timed(id)?'sec':'lb'} · ${delta>0?'+':''}${delta} vs previous${!timed(id)&&best===old&&Number.isFinite(oldReps)?` · ${repsAtBest-oldReps>=0?'+':''}${repsAtBest-oldReps} reps at this weight`:''}</span></p>`;}).join('');}
@@ -142,19 +177,63 @@ function bindPlank(w){if(!ids(w).includes('plank'))return;$('#plankForm').onsubm
 
 
 function validateTreadmill(t){if(t.skipped!==undefined&&(typeof t.skipped!=='boolean'||(t.skipped&&t.done)))throw Error('Invalid treadmill skip state.');for(const key of ['targetSeconds','speed','incline'])if(t[key]!==undefined&&t[key]!==''&&(!Number.isFinite(t[key])||t[key]<0))throw Error('Invalid treadmill '+key);if(t.speedUnit!==undefined&&!['km/h','mph'].includes(t.speedUnit))throw Error('Invalid treadmill speed unit.');}
-function treadmillPanel(w){const t=w.treadmill;
-if(t.skipped)return '<section class="card"><h2>Treadmill skipped</h2><button class="add" id="toggleTreadmill">Add treadmill</button></section>';
-return `<section class="card"><h2>Treadmill</h2><div class="treadmill-fields"><label class="field">Duration · min<input id="treadmillMinutes" type="number" min="0" step="any" inputmode="decimal" value="${t.targetSeconds===undefined?10:t.targetSeconds===''?'':t.targetSeconds/60}"></label><label class="field">Speed<input id="treadmillSpeed" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.speed??''}"></label><label class="field">Incline · %<input id="treadmillIncline" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.incline??''}"></label></div><button class="add" id="treadmill">${t.done?'✓ Complete':'○ Mark complete'}</button>${w.routine==='custom'?'<button class="quiet" id="toggleTreadmill">Skip treadmill</button>':''}</section>`;}
+function treadmillPanel(w){
+  const t=w.treadmill;
+  const expanded=treadmillDisclosure.get(w)??(!t.done&&!t.skipped);
+  return `<section class="card treadmill-card">
+    <h2><button type="button" id="treadmillDisclosure" aria-expanded="${expanded}" aria-controls="treadmillDetails">Treadmill</button></h2>
+    <div id="treadmillDetails" ${expanded?'':'hidden'}>
+      ${t.skipped?`<p class="muted">Treadmill skipped</p>
+        <button type="button" class="add" id="toggleTreadmill">Add treadmill</button>`:`
+        <div class="treadmill-fields">
+          <label class="field">Duration · min<input id="treadmillMinutes" type="number" min="0" step="any" inputmode="decimal" value="${t.targetSeconds===undefined?10:t.targetSeconds===''?'':t.targetSeconds/60}"></label>
+          <label class="field">Speed<input id="treadmillSpeed" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.speed??''}"></label>
+          <label class="field">Incline · %<input id="treadmillIncline" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.incline??''}"></label>
+        </div>
+        <button type="button" class="add" id="treadmill" aria-pressed="${t.done}">${t.done?'✓ Complete':'○ Mark complete'}</button>
+        <button type="button" class="quiet" id="toggleTreadmill">Skip treadmill</button>`}
+    </div>
+  </section>`;
+}
+
 function bindTreadmill(w){
-  if(w.routine==='custom')$('#toggleTreadmill').onclick=()=>{
-    const old=w.treadmill;
-    w.treadmill={...old,skipped:!old.skipped,done:false};
-    if(!persist())w.treadmill=old;
+  const disclosure=$('#treadmillDisclosure'), details=$('#treadmillDetails');
+  disclosure.onclick=()=>{
+    const expanded=details.hidden;
+    treadmillDisclosure.set(w,expanded);
+    details.hidden=!expanded;
+    disclosure.setAttribute('aria-expanded',String(expanded));
+  };
+  const updateTreadmill=(changes,expanded)=>{
+    const previous=w.treadmill;
+    w.treadmill={...previous,...changes};
+    if(!persist()){
+      w.treadmill=previous;
+      return;
+    }
+    treadmillDisclosure.set(w,expanded);
     show();
+    $('#treadmillDisclosure').focus({preventScroll:true});
+  };
+  $('#toggleTreadmill').onclick=()=>{
+    const skipped=!w.treadmill.skipped;
+    updateTreadmill({skipped,done:false},!skipped);
   };
   if(w.treadmill.skipped)return;
-  $('#treadmill').onclick=()=>{w.treadmill.done=!w.treadmill.done;persist();show();};
-  for(const [selector,key,multiplier] of [['#treadmillMinutes','targetSeconds',60],['#treadmillSpeed','speed',1],['#treadmillIncline','incline',1]])$(selector).oninput=e=>{const raw=e.target.value,value=Number(raw)*multiplier;if(raw!==''&&(!Number.isFinite(value)||value<0))return;const old=w.treadmill[key];w.treadmill[key]=raw===''?'':value;if(!persist())w.treadmill[key]=old;};}
+  $('#treadmill').onclick=()=>{
+    const done=!w.treadmill.done;
+    updateTreadmill({done},!done);
+  };
+  for(const [selector,key,multiplier] of [['#treadmillMinutes','targetSeconds',60],['#treadmillSpeed','speed',1],['#treadmillIncline','incline',1]]){
+    $(selector).oninput=e=>{
+      const raw=e.target.value,value=Number(raw)*multiplier;
+      if(raw!==''&&(!Number.isFinite(value)||value<0))return;
+      const old=w.treadmill[key];
+      w.treadmill[key]=raw===''?'':value;
+      if(!persist())w.treadmill[key]=old;
+    };
+  }
+}
 function treadmillSummary(w){const t=w.treadmill;if(t.skipped||!t.done)return '';const details=[t.targetSeconds>0?`${Number((t.targetSeconds/60).toFixed(2))} min`:null,t.speed!==undefined&&t.speed!==''?`${t.speed} ${t.speedUnit||'km/h'}`:null,t.incline!==undefined&&t.incline!==''?`${t.incline}% incline`:null].filter(Boolean);return `<p class="muted">Treadmill · ${details.length?details.join(' · '):'Complete'}</p>`;}
 
 function deleteWorkout(id){const w=db.workouts.find(w=>w.id===id);if(!w||!confirm(`Delete ${w.name||title(w.routine)} from ${date(w.startedAt)}? This cannot be undone.`))return false;const oldWorkouts=db.workouts,oldRest=db.restAfter;db.workouts=db.workouts.filter(w=>w.id!==id);if(db.restAfter===id)db.restAfter=null;if(!persist()){db.workouts=oldWorkouts;db.restAfter=oldRest;return false;}if(result?.id===id)result=null;show();return true;}
@@ -162,7 +241,7 @@ function bindWorkoutDeletes(){document.querySelectorAll('[data-delete-workout]')
 
 function holdLabel(id,seconds){return id==='backHold'?`${Number((seconds/60).toFixed(3))} min static`:`${seconds} sec`;}
 function exerciseSetFields(w,id){return w.exercises[id].map((s,j)=>`<div class="set"><span class="num">${j+1}</span>${(timed(id)?['seconds']:['weight','reps']).map(field=>`<label ${timed(id)?'style="grid-column:span 2"':''}>${field==='weight'?'Weight · lb':field==='reps'?'Reps':id==='backHold'?'Static Minutes':'Seconds'}<input aria-label="${exerciseLabel(id)} set ${j+1} ${field}" data-ex="${id}" data-index="${j}" data-field="${field}" data-scale="${id==='backHold'?60:1}" type="number" min="0" step="${id==='backHold'?'any':field==='seconds'?'1':'0.5'}" inputmode="${id==='backHold'?'decimal':field==='seconds'?'numeric':'decimal'}" value="${id==='backHold'&&s[field]!==''?s[field]/60:s[field]}"></label>`).join('')}<button aria-label="Remove ${exerciseLabel(id)} set ${j+1}" data-remove="${id}" data-index="${j}">×</button></div>`).join('');}
-function exerciseCard(w,id){if(id!=='back')return genericExerciseCard(w,id);const mode=w.backMode||'reps',hasHold=!!w.exercises.backHold?.some(s=>s.seconds!=='');const showStatic=(mode==='static'||mode==='both'||hasHold)&&ids(w).includes('backHold'),showReps=mode!=='static';const base=genericExerciseCard(w,'back'),header=base.slice(0,base.indexOf('</div></div>')+12);return header+`<div class="actions back-modes" role="group" aria-label="Back extension mode"><button data-back-mode="static" class="${mode!=='reps'?'dark':'quiet'}" aria-pressed="${mode!=='reps'}">Static</button><button data-back-mode="reps" class="${mode==='reps'?'dark':'quiet'}" aria-pressed="${mode==='reps'}">Reps</button>${exerciseHistoryButton('back')}</div>${backExtensionPreview(w)}${showStatic?`<div class="back-static">${exerciseSetFields(w,'backHold')}${exerciseActions(w,'backHold',false)}</div>`:''}${showStatic&&!showReps?'<button class="add" data-back-mode="both">＋ Reps</button>':''}${showReps?`<div class="back-reps">${exerciseSetFields(w,'back')}${exerciseActions(w,'back',false)}</div>`:''}</section>`;}
+function exerciseCard(w,id){if(id!=='back')return genericExerciseCard(w,id);const mode=w.backMode||'reps',hasHold=!!w.exercises.backHold?.some(s=>s.seconds!=='');const showStatic=(mode==='static'||mode==='both'||hasHold)&&ids(w).includes('backHold'),showReps=mode!=='static';return `<section class="card">${exerciseHeading(w,'back')}<div class="actions back-modes" role="group" aria-label="Back extension mode"><button data-back-mode="static" class="${mode!=='reps'?'dark':'quiet'}" aria-pressed="${mode!=='reps'}">Static</button><button data-back-mode="reps" class="${mode==='reps'?'dark':'quiet'}" aria-pressed="${mode==='reps'}">Reps</button>${exerciseHistoryButton('back')}</div>${backExtensionPreview(w)}${showStatic?`<div class="back-static">${exerciseSetFields(w,'backHold')}${exerciseActions(w,'backHold',false)}</div>`:''}${showStatic&&!showReps?'<button class="add" data-back-mode="both">＋ Reps</button>':''}${showReps?`<div class="back-reps">${exerciseSetFields(w,'back')}${exerciseActions(w,'back',false)}</div>`:''}</section>`;}
 
 function setBackMode(w,mode){if(!['static','reps','both'].includes(mode))return;w.backMode=mode;if(mode==='static'||mode==='both'){ensureLayout(w);if(!ids(w).includes('backHold')){const i=w.layout.findIndex(g=>g.includes('back'));w.layout.splice(i+1,0,['backHold']);w.exercises.backHold=[];w.configs??={};w.configs.backHold=config(w,'back');}if(!w.exercises.backHold.length)w.exercises.backHold.push({seconds:''});}if((mode==='reps'||mode==='both')&&!w.exercises.back.length)w.exercises.back.push({weight:'',reps:''});persist();show();}
 function bindBackModes(w){document.querySelectorAll('[data-back-mode]').forEach(b=>b.onclick=()=>setBackMode(w,b.dataset.backMode));}
