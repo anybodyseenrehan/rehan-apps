@@ -920,7 +920,30 @@ function strengthSummary(w){
 }
 function renderResult(w){
   $('#view').innerHTML=`<section class="hero"><span class="chip">WORKOUT SAVED</span><h1>${workoutTitle(w)} complete. ${noteButton(w)}</h1><p>Took ${duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt))}</p></section>${noteText(w)}${w.routine==='cardio'||!ids(w).length&&!w.treadmill.done?'':strengthSummary(w)}${cardioSummary(w)}${weeklyOverview()}<button class="primary dark" id="done">Done · next: ${title(next())}</button>`;bindChartLinks();bindCardioHistory();bindNotes();$('#done').onclick=()=>{result=null;show();};}
-function renderHistory(){$('#view').innerHTML=`<span class="tag">YOUR RECORD</span><h1>History</h1><p>${db.workouts.length} completed workouts</p>${ordered().map(w=>`<details class="card" data-workout-entry="${esc(w.id)}"><summary>${workoutName(w)} · ${date(w.startedAt)} ${noteButton(w)}<br><span class="muted">${duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt))} · ${workoutDetails(w)}${w.location?' · '+esc(w.location):''} · ${startTime(w)}</span>${noteText(w)}</summary>${treadmillSummary(w)}${historyExercises(w)}${cardioSummary(w)}<button data-result="${esc(w.id)}">View progress summary</button><button class="quiet" data-edit-workout="${esc(w.id)}">Edit workout</button><button class="quiet delete-workout" data-delete-workout="${esc(w.id)}">Delete workout</button></details>`).join('')||'<div class="card">Your completed workouts will appear here.</div>'}`;bindWorkoutDeletes();bindCardioHistory();bindNotes();bindExerciseHistory();document.querySelectorAll('[data-edit-workout]').forEach(b=>b.onclick=()=>editWorkout(b.dataset.editWorkout));document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{result=db.workouts.find(w=>w.id===b.dataset.result);tab='train';show();});}
+let historyFilter='all';
+function historyRow(w){
+  const names=w.routine==='cardio'?[]:loggedCardio(w).map(entry=>esc(cardioConfig(entry).name));
+  const activities=names.length?' · '+names.join(' · '):'';
+  return `<details class="card" data-workout-entry="${esc(w.id)}"><summary>${workoutName(w)} · ${date(w.startedAt)} ${noteButton(w)}<br><span class="muted">${duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt))} · ${workoutDetails(w)}${w.location?' · '+esc(w.location):''} · ${startTime(w)}${activities}</span>${noteText(w)}</summary>${treadmillSummary(w)}${historyExercises(w)}${cardioSummary(w)}<button data-result="${esc(w.id)}">View progress summary</button><button class="quiet" data-edit-workout="${esc(w.id)}">Edit workout</button><button class="quiet delete-workout" data-delete-workout="${esc(w.id)}">Delete workout</button></details>`;
+}
+
+function renderHistory(){
+  const workouts=ordered().filter(w=>{
+    if(historyFilter==='cardio')return w.routine==='cardio'||loggedCardio(w).length>0;
+    if(historyFilter==='strength')return w.routine!=='cardio';
+    return true;
+  });
+  $('#view').innerHTML=`<h1>History</h1>
+    <div class="history-filters" role="group" aria-label="Workout type">
+      ${['all','strength','cardio'].map(key=>`<button data-history-filter="${key}" aria-pressed="${historyFilter===key}">${key[0].toUpperCase()+key.slice(1)}</button>`).join('')}
+    </div>
+    <p>${workouts.length} completed workout${workouts.length===1?'':'s'}</p>
+    ${workouts.map(historyRow).join('')||'<div class="card">No completed workouts here yet.</div>'}`;
+  document.querySelectorAll('[data-history-filter]').forEach(button=>button.onclick=()=>{
+    historyFilter=button.dataset.historyFilter;
+    renderHistory();
+  });
+  bindWorkoutDeletes();bindCardioHistory();bindNotes();bindExerciseHistory();document.querySelectorAll('[data-edit-workout]').forEach(b=>b.onclick=()=>editWorkout(b.dataset.editWorkout));document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{result=db.workouts.find(w=>w.id===b.dataset.result);tab='train';show();});}
 function initializeExtras(){if(readError)return;db.schemaVersion=3;db.library??={};db.templates??=[];db.plans??={};persist();}
 function equipmentKey(value){return value.trim().toLowerCase().replace(/\s+/g,' ');}
 function sameSetup(a,b){return JSON.stringify(ids(a))===JSON.stringify(ids(b))&&ids(a).every(id=>equipmentKey(config(a,id))===equipmentKey(config(b,id)));}
@@ -1232,4 +1255,4 @@ function renderExerciseHistory(){
   };
 }
 
-$('#trainTab').onclick=()=>{tab='train';result=null;show();};$('#historyTab').onclick=()=>{tab='history';show();};$('#chartsTab').onclick=()=>{tab='charts';show();};$('#calendarTab').onclick=()=>{tab='calendar';show();};initializeExtras();show();if('serviceWorker'in navigator)navigator.serviceWorker.register('/workout/sw.js').catch(()=>{});
+$('#trainTab').onclick=()=>{tab='train';result=null;show();};$('#historyTab').onclick=()=>{historyFilter='all';tab='history';show();};$('#chartsTab').onclick=()=>{tab='charts';show();};$('#calendarTab').onclick=()=>{tab='calendar';show();};initializeExtras();show();if('serviceWorker'in navigator)navigator.serviceWorker.register('/workout/sw.js').catch(()=>{});

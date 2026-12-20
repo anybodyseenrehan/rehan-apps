@@ -352,3 +352,21 @@ test('moving back extensions keeps static sets with the reps card',()=>{
   assert.equal(a.run('ids(db.active).slice(0,3).join()'),'back,backHold,lat');
   assert.equal(a.run('visibleLiftGroups(db.active).length'),5);
 });
+
+test('History includes cardio, timed sessions and mixed workouts without duplicates',()=>{
+  const a=app(),cardio={dataset:{historyFilter:'cardio'}},strength={dataset:{historyFilter:'strength'}};
+  a.listeners.set('[data-history-filter]',[cardio,strength]);
+  a.run("start('push1');db.active.exercises.bench=[{weight:50,reps:8}];finish();start('legs1');db.active.treadmill.done=true;finish();start('cardio');addCardio(db.active,'stepper');db.active.cardio[0].minutes=15;finish();start('cardio');finish();tab='history';show()");
+  const html=()=>a.nodes.get('#view').innerHTML;
+  assert.match(html(),/4 completed workouts/);
+  assert.match(html(),/Legs 1[^]*?Treadmill<\/span>/);
+  cardio.onclick();
+  assert.match(html(),/3 completed workouts/);
+  assert.match(html(),/Timed session/);
+  assert.match(html(),/Stair Stepper/i);
+  assert.doesNotMatch(html(),/Push 1/);
+  strength.onclick();
+  assert.match(html(),/2 completed workouts/);
+  assert.match(html(),/Push 1/);
+  assert.doesNotMatch(html(),/Timed session|Stair Stepper/i);
+});
