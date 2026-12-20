@@ -7,13 +7,50 @@ nav{overflow-x:auto;gap:16px}nav button{white-space:nowrap;flex-shrink:0;font-si
 
 nav{gap:0;padding-left:6px;padding-right:6px}nav button{padding:12px 6px;font-size:12px;min-width:0;flex-shrink:1}.choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:20px}.choices button{padding:12px 6px}.field{color:var(--muted)}.field input,.field select{background:#151a17;color:#f0f2ee;border-color:var(--line)}.previous{border:0;background:transparent;color:var(--muted);padding:0}.previous-heading>span,.previous-sets small,.previous-empty{color:var(--muted)}.previous-sets small{border-color:var(--line)}.exercise-config{background:#303a34;color:var(--sage)}.workout-note{background:#242d26;color:#cbd7c6;border-color:#748766}.note-pencil{border-color:var(--line)}.calendar-day{background:var(--surface);border-color:var(--line)}.calendar-day.chosen{background:#354330}.calendar-day.today{border-color:var(--sage);box-shadow:none}.completed-day{background:var(--sage);color:#182016}.planned-day{color:var(--sage);border-color:#748766}.backup-banner{background:#303326;border-color:#626447}.backup-banner p{color:#c3c9b6}th,td{border-color:var(--line)}.progress-chart text{fill:var(--muted)}
 .exercise-heading{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:14px}.exercise-heading h2{margin:0;margin-right:3px}.location-field{margin:0 0 18px}.location-field input{max-width:100%}.exercise-builder{margin:20px 0}.exercise-builder>summary{list-style:none;color:var(--sage);font-size:15px;min-height:44px;display:flex;align-items:center}.exercise-builder>summary::-webkit-details-marker{display:none}.plank-panel{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px 0 12px;margin:12px 0 18px}.plank-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.plank-fields input{padding:10px 6px}.plank-fields .field{font-size:11px}
-.exercise-tools{position:relative;margin-left:auto}
-.exercise-tools>summary{display:grid;place-items:center;list-style:none;width:44px;height:44px;padding:0;border-radius:10px;font-size:23px;color:var(--muted)}
-.exercise-tools>summary::-webkit-details-marker{display:none}
-.exercise-tools[open]>summary{background:#303a34;color:var(--sage)}
-.exercise-options{position:absolute;z-index:1;inset-inline-end:0;top:calc(100% + 4px);min-width:160px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px #0006}
-.exercise-options button{display:block;width:100%;text-align:left;white-space:nowrap;color:inherit;padding:10px 12px}
-.exercise-options button:hover,.exercise-options button:focus-visible{background:#303a34}
+.exercise-swipe{
+  display:flex;gap:10px;margin:12px 0;overflow-x:auto;scroll-snap-type:x mandatory;
+  overscroll-behavior-x:contain;scrollbar-width:none;border-radius:18px;
+}
+.exercise-swipe::-webkit-scrollbar{display:none}
+.exercise-swipe>.card{flex:0 0 100%;min-width:0;margin:0;scroll-snap-align:start}
+.delete-lift{
+  flex:0 0 60px;scroll-snap-align:end;background:#823b38;color:white;font-size:28px;
+  position:relative;padding:0;align-self:stretch;
+}
+@media(hover:hover) and (pointer:fine){
+  .exercise-swipe{scrollbar-width:thin}
+  .exercise-swipe::-webkit-scrollbar{display:block;height:5px}
+}
+@media(prefers-reduced-motion:no-preference){
+  button{transition:background-color .18s,color .18s,filter .15s,scale .15s}
+  button:active,summary:active{scale:.97}
+  .choices button,nav button{transition:background-color .2s,color .2s,scale .14s}
+  .treadmill-card h2 button::after{transition:transform .23s ease}
+  .choices+.card,.choices+.actions,.choices+.list,.exercise-builder[open]>form,#cardioBuilder form{animation:reveal .2s ease-out}
+  @supports (interpolate-size:allow-keywords){
+    details::details-content{
+      interpolate-size:allow-keywords;block-size:0;overflow:clip;
+      transition:block-size .24s ease,content-visibility .24s allow-discrete;
+    }
+    details[open]::details-content{block-size:auto}
+  }
+}
+@keyframes reveal{from{opacity:0;translate:0 -5px}to{opacity:1;translate:0 0}}
+#liftList{display:flex;flex-direction:column;position:relative;gap:12px;overflow-anchor:none}
+.lift-group{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0;min-width:0}
+.lift-group .exercise-swipe{margin:0}
+.lift-grip{
+  display:grid;place-items:center;flex:none;margin-left:auto;width:46px;height:46px;
+  padding:0;background:transparent;color:var(--muted);cursor:grab;touch-action:none;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;scroll-margin-block:110px;
+}
+.lift-grip span{width:22px;height:2px;background:currentColor;border-radius:2px;box-shadow:0 -6px,0 6px;pointer-events:none}
+.sorting{user-select:none;-webkit-user-select:none;cursor:grabbing}
+.sorting .lift-grip{cursor:grabbing}
+.lift-group.dragging{position:absolute;top:0;left:0;width:100%;z-index:3;filter:drop-shadow(0 10px 15px #0007)}
+.dragging .lift-grip{color:var(--sage)}
+.dragging .exercise-swipe>.card{border-color:var(--sage)}
+.lift-slot{flex:none;border-radius:18px;background:#b4c79c0d;border:1px dashed #748766}
 .treadmill-card{padding-block:6px}
 .treadmill-card h2{margin:0}
 .treadmill-card h2 button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0;background:transparent;color:inherit;font:inherit;text-align:left}

@@ -32,7 +32,7 @@ test('back extension static minutes and reps can coexist, persist, and retain se
 test('static only saves a hold; switching to reps preserves entered holds and old rep history',()=>{const a=app();a.run("start('pull1');db.active.exercises.back=[{weight:20,reps:8}];finish();result=null;start('pull1');setBackMode(db.active,'static');db.active.exercises.backHold[0].seconds=120;setBackMode(db.active,'reps')");assert(a.nodes.get('#view').innerHTML.includes('value="2"'));a.run('finish();validate(db)');assert.equal(a.run("ids(db.workouts[1]).includes('back')"),false);assert.equal(a.run('db.workouts[0].exercises.back[0].reps'),8);assert.equal(a.run('db.workouts[1].exercises.backHold[0].seconds'),120);a.run("start('pull1');setBackMode(db.active,'static');setBackMode(db.active,'reps')");assert(!a.nodes.get('#view').innerHTML.includes('>Static Minutes<input'));assert(a.nodes.get('#view').innerHTML.includes('data-add="back"'));});
 
 test('back extension mode toggle appears once with or without previous sets',()=>{const a=app();a.run("start('pull1')");assert.equal((a.nodes.get('#view').innerHTML.match(/aria-label="Back extension mode"/g)||[]).length,1);a.run("db.active.exercises.back=[{weight:20,reps:10}];finish();result=null;start('pull1')");assert.equal((a.nodes.get('#view').innerHTML.match(/aria-label="Back extension mode"/g)||[]).length,1);a.run("setBackMode(db.active,'static')");assert.equal((a.nodes.get('#view').innerHTML.match(/aria-label="Back extension mode"/g)||[]).length,1);});
-test('static back extension editor has a single heading and + Reps opens a weighted set',()=>{const a=app();a.run("start('pull1');setBackMode(db.active,'reps');setBackMode(db.active,'static')");const html=a.run("exerciseCard(db.active,'back')");assert.equal((html.match(/<h2>/g)||[]).length,1);assert.equal((html.match(/class="exercise-tools"/g)||[]).length,1);assert(html.includes('Static Minutes'));assert(html.includes('＋ Reps'));assert(!html.includes('data-ex="back" data-index'));assert(html.indexOf('data-add="backHold"')<html.indexOf('data-back-mode="both"'));a.run("db.active.exercises.backHold[0].seconds=90;setBackMode(db.active,'both')");const both=a.run("exerciseCard(db.active,'back')");assert(both.includes('data-ex="back" data-index="0" data-field="weight"'));assert(both.includes('data-ex="back" data-index="0" data-field="reps"'));assert(both.includes('data-add="back"'));assert.equal(a.run('db.active.exercises.backHold[0].seconds'),90);assert.equal((both.match(/<h2>/g)||[]).length,1);});
+test('static back extension editor has a single heading and + Reps opens a weighted set',()=>{const a=app();a.run("start('pull1');setBackMode(db.active,'reps');setBackMode(db.active,'static')");const html=a.run("exerciseCard(db.active,'back')");assert.equal((html.match(/<h2>/g)||[]).length,1);assert.equal((html.match(/class="lift-grip"/g)||[]).length,1);assert(html.includes('Static Minutes'));assert(html.includes('＋ Reps'));assert(!html.includes('data-ex="back" data-index'));assert(html.indexOf('data-add="backHold"')<html.indexOf('data-back-mode="both"'));a.run("db.active.exercises.backHold[0].seconds=90;setBackMode(db.active,'both')");const both=a.run("exerciseCard(db.active,'back')");assert(both.includes('data-ex="back" data-index="0" data-field="weight"'));assert(both.includes('data-ex="back" data-index="0" data-field="reps"'));assert(both.includes('data-add="back"'));assert.equal(a.run('db.active.exercises.backHold[0].seconds'),90);assert.equal((both.match(/<h2>/g)||[]).length,1);});
 
 test('added exercises recall sets and notes across splits regardless of brackets',()=>{
 const a=app();
@@ -195,19 +195,16 @@ test('treadmill can be skipped and restored on both custom and preset workouts',
   }
 });
 
-test('exercise reordering and removal are available inside the closed options menu',()=>{
-  const a=app(),move={dataset:{exDown:'bench'}},remove={dataset:{exRemove:'bench'}};
-  a.listeners.set('[data-ex-down]',[move]);
+test('exercise grip replaces the menu and swipe still removes a lift',()=>{
+  const a=app(),remove={dataset:{exRemove:'bench'}};
   a.listeners.set('[data-ex-remove]',[remove]);
   a.run("start('push1')");
   const html=a.run("exerciseCard(db.active,'bench')");
-  const menu=html.match(/<details class="exercise-tools" name="exercise-options">([\s\S]*?)<\/details>/)?.[1];
-  assert(menu);
-  assert.match(menu,/aria-label="Options for Flat Bench"/);
-  assert.match(menu,/data-ex-up="bench">Move up/);
-  assert.match(menu,/data-ex-down="bench">Move down/);
-  assert.match(menu,/data-ex-remove="bench">Remove exercise/);
-  move.onclick();
+  assert.match(html,/data-grip="bench"/);
+  assert.doesNotMatch(html,/Move up|Move down|exercise-tools/);
+  assert.match(html,/class="exercise-swipe" data-lift="bench"/);
+  assert.match(html,/data-ex-remove="bench" aria-label="Remove Flat Bench exercise">×/);
+  a.run('moveLiftGroup(db.active,0,1)');
   assert.equal(a.run('db.active.layout[1][0]'),'bench');
   remove.onclick();
   assert.equal(a.run("ids(db.active).includes('bench')"),false);
@@ -329,4 +326,29 @@ test('swiped cardio fields stay removed only on that entry and can be restored b
   assert.match(b.run('cardioFieldList(entry)'),/data-cardio-field="speed" value=""/);
   b.run("changeCardioField(entry,'goal',true)");
   assert.doesNotMatch(b.run('countdownButtons(entry)'),/Start countdown/);
+});
+
+test('removing Back Extensions confirms and removes both modes only from this session',()=>{
+  const a=app();
+  a.run("start('pull1');setBackMode(db.active,'both');db.active.exercises.backHold[0].seconds=60;confirm=()=>false;removeLift(db.active,'back')");
+  assert.equal(a.run('db.active.exercises.backHold[0].seconds'),60);
+  a.run("confirm=()=>true;removeLift(db.active,'back');validate(db)");
+  assert.equal(a.run("ids(db.active).some(id=>id==='back'||id==='backHold')"),false);
+  assert.equal(a.run("ROUTINES.pull1.flat().includes('back')"),true);
+});
+
+test('moving supersets both ways preserves pairs, saved order and original routine',()=>{
+  const a=app();
+  a.run("start('legs1');moveLiftGroup(db.active,4,0)");
+  const b=app(a.raw());
+  assert.equal(b.run('ids(db.active).slice(0,4).join()'),'abduction,adduction,press,calf');
+  b.run('moveLiftGroup(db.active,0,4)');
+  assert.equal(b.run('JSON.stringify(db.active.layout)'),a.run('JSON.stringify(ROUTINES.legs1)'));
+});
+
+test('moving back extensions keeps static sets with the reps card',()=>{
+  const a=app();
+  a.run("start('pull2');db.active.layout.push(['backHold']);moveLiftGroup(db.active,4,0)");
+  assert.equal(a.run('ids(db.active).slice(0,3).join()'),'back,backHold,lat');
+  assert.equal(a.run('visibleLiftGroups(db.active).length'),5);
 });
