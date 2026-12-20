@@ -216,3 +216,9 @@ test('audio stays live between interval bells and releases the keepalive on paus
   await a.click('#pause'); assert.equal(a.audioEvents.filter(e=>e==='prime').length,4);
   a.advance(135); assert.equal(a.audioEvents.filter(e=>e==='stop').length,2);
 });
+
+test('meditation reloads decimal minute settings',()=>{
+  const a=app({settings:{warmup:15,warmupUnit:'seconds',duration:6.2,interval:0.15}});
+  assert.equal(Number(a.get('#duration').value),6.2);
+  assert.equal(Number(a.get('#interval').value),0.15);
+});

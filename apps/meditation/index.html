@@ -24,8 +24,8 @@
     <form id="setup" class="card">
       <h2>Make time to pause.</h2>
       <label>Warmup <span>seconds</span><input id="warmup" type="number" inputmode="numeric" min="0" max="3600" step="1" value="60" required></label>
-      <label>Meditation <span>minutes</span><input id="duration" type="number" inputmode="decimal" min="0.5" max="240" step="0.5" value="10" required></label>
-      <label>Bell interval <span>minutes · 0 for none</span><input id="interval" type="number" inputmode="decimal" min="0" max="240" step="0.5" value="2" required></label>
+      <label>Meditation <span>minutes</span><input id="duration" type="number" inputmode="decimal" min="0.016666666666666666" max="240" step="any" value="10" required></label>
+      <label>Bell interval <span>minutes · 0 for none</span><input id="interval" type="number" inputmode="decimal" min="0" max="240" step="any" value="2" required></label>
       <p class="hint">Gong at the start, halfway, and end. Soft bells between.</p>
       <div class="sound-preview"><button type="button" id="previewGong">Try gong</button><button type="button" id="previewBell">Try bell</button></div>
       <button class="primary full" type="submit">Begin session</button>

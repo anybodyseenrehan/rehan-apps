@@ -13,7 +13,7 @@ test('calendar plans are separate from completed history, and completed days lin
 test('invalid custom backups are rejected and user names/notes are escaped',()=>{const a=app();a.run("start('custom');addExercise(db.active,'<img src=x>','weight','db',false)");assert(a.run('exerciseCard(db.active,ids(db.active)[0])').includes('&lt;img'));assert.throws(()=>a.run("validate({...db,library:{'bad':{name:'bad'}}})"));assert.throws(()=>a.run("validate({...db,restTimer:{seconds:-1}})"));a.run("db.active.note='<script>';db.active.name='<b>'");assert(a.run('noteText(db.active)').includes('&lt;script&gt;'));assert(a.run('workoutTitle(db.active)').includes('&lt;b&gt;'));});
 test('named template save action retains exercise setup but never copies logged sets',()=>{const a=app();a.run("start('custom');addExercise(db.active,'Bench alternative','weight','fw',false);db.active.exercises[ids(db.active)[0]]=[{weight:45,reps:10}];show()");a.answer('My gym session');a.nodes.get('#saveTemplate').onclick();assert.equal(a.run('db.templates[0].name'),'My gym session');a.run("db.active=null;start('custom',db.templates[0])");assert.equal(a.run('stats(db.active).sets'),0);assert.equal(a.run('config(db.active,ids(db.active)[0])'),'fw');a.run('validate(db)');});
 test('history summaries remain viewable during an active workout without losing the active session',()=>{const a=app();log(a,'push1','2026-01-01');a.run("start('pull1');result=db.workouts[0];renderTrain()");assert(a.nodes.get('#view').innerHTML.includes('complete.'));assert.equal(a.run('db.active.routine'),'pull1');a.nodes.get('#done').onclick();assert(a.nodes.get('#view').innerHTML.includes('IN PROGRESS'));});
-test('weekly overview counts completed sessions and excludes plans',()=>{const a=app();a.run("db.plans[dayKey(new Date())]={routine:'pull1',label:''};start('push1');db.active.exercises.bench=[{weight:100,reps:8}];finish()");assert(a.run('weeklyOverview()').includes('1 workouts'));assert(a.run('weeklyOverview()').includes('800 lb'));});
+test('weekly overview counts completed sessions and excludes plans',()=>{const a=app();a.run("db.plans[dayKey(new Date())]={routine:'pull1',label:''};start('push1');db.active.exercises.bench=[{weight:100,reps:8}];finish()");assert(a.run('weeklyOverview()').includes('1 workout ·'));assert(a.run('weeklyOverview()').includes('800 lb'));});
 
 test('half reps save and skipped exercises are omitted without changing presets',()=>{const a=app();a.run("start('push1');db.active.exercises.bench=[{weight:100,reps:8.5},{weight:'',reps:''}];finish();validate(db)");assert.equal(a.run('db.workouts[0].exercises.bench[0].reps'),8.5);assert.equal(a.run('stats(db.workouts[0]).volume'),850);assert.equal(a.run('ids(db.workouts[0]).join()'),'bench');assert.equal(a.run("'triceps' in db.workouts[0].exercises"),false);a.run("start('push1')");assert(a.run("ids(db.active).includes('triceps')"));});
 test('partial sets remain unfinished; fully blank rows are skipped',()=>{const a=app();a.run("start('push1');db.active.exercises.bench=[{weight:100,reps:''}];finish()");assert.equal(a.run('db.workouts.length'),0);assert(a.run('!!db.active'));a.run("db.active.exercises.bench=[{weight:'',reps:''}];db.active.treadmill.done=true;finish();validate(db)");assert.equal(a.run('ids(db.workouts[0]).length'),0);});
@@ -226,4 +226,91 @@ test('the custom workout pencil renames the session and the calendar shows its s
   assert.equal(reopened.run('db.active.name'),'Upper & Arms');
   reopened.run("db.active.treadmill.done=true;finish();tab='calendar';show()");
   assert.match(reopened.nodes.get('#view').innerHTML, /class="completed-day split-custom"[^>]*>Upper &amp; Arms<\/span>/);
+});
+
+test('Cardio supports partial entries, target zones, resume, edits and the regular split rotation',()=>{
+  const a=app();
+  const treadmill={dataset:{addCardio:'treadmill'}};
+  const stepper={dataset:{addCardio:'stepper'}};
+  a.listeners.set('[data-add-cardio]',[treadmill,stepper]);
+  assert.match(a.nodes.get('#view').innerHTML,/data-start="cardio"/);
+  a.run("start('push2');db.active.treadmill.done=true;finish();start('cardio')");
+  assert.doesNotMatch(a.nodes.get('#view').innerHTML,/exerciseForm|treadmillDisclosure/);
+  a.nodes.get('#workoutLocation').oninput({target:{value:'Gym'}});
+  treadmill.onclick();
+  stepper.onclick();
+  const fields=[['0','speed','6.2'],['0','incline','0'],['0','zone','2'],['1','flights','15.25']].map(
+    ([index,key,value])=>({closest:()=>({dataset:{cardioIndex:index}}),dataset:{cardioField:key},value,validity:{valid:true}})
+  );
+  a.listeners.set('[data-cardio-field]',fields);
+  a.run('renderActive()');
+  fields.forEach(input=>input.oninput());
+  const b=app(a.raw());
+  assert.equal(b.run('readError'),false);
+  assert.equal(b.run('db.active.location'),'Gym');
+  b.run('finish();validate(db)');
+  const summary=b.nodes.get('#view').innerHTML;
+  assert.match(summary,/Speed 6.2/);
+  assert.match(summary,/0% incline/);
+  assert.match(summary,/Target zone 2 · Light/);
+  assert.match(summary,/15.25 flights/);
+  assert.doesNotMatch(summary,/lb volume|Treadmill session recorded/);
+  assert.equal(b.run('next()'),'legs2');
+  b.run('editWorkout(db.workouts[1].id);editingWorkout.cardio[0].distance=2.32;finish()');
+  assert.match(b.nodes.get('#view').innerHTML,/2.32 km/);
+  assert.equal(b.run('db.workouts.length'),2);
+  b.run('renderCalendar()');
+  assert.match(b.nodes.get('#view').innerHTML,/split-cardio/);
+  assert.throws(()=>b.run('db.workouts[1].cardio[0].zone=6;validate(db)'));
+});
+
+test('Cardio can save just the timer, and lifting accepts arbitrary decimals',()=>{
+  const a=app();
+  a.run("start('cardio');finish();start('push1');db.active.exercises.bench=[{weight:22.35,reps:6.2}];finish();validate(db)");
+  assert.equal(a.run('db.workouts[0].routine'),'cardio');
+  assert.equal(a.run('db.workouts[1].exercises.bench[0].reps'),6.2);
+});
+
+test('cardio countdown pauses independently, resumes after reload and vibrates once',()=>{
+  const a=app();
+  a.run("start('cardio');addCardio(db.active,'treadmill');const e=db.active.cardio[0];e.goal=1.2;controlClock(e,'goal');e.clock.start-=15000;controlClock(e,'Pause')");
+  assert.equal(a.run('e.clock.start'),null);
+  const b=app(a.raw());
+  b.run("const e=db.active.cardio[0];let pulses=0;navigator.vibrate=()=>pulses++;controlClock(e,'Resume');e.clock.start-=58000;tickCardio();tickCardio()");
+  assert.equal(b.run('pulses'),1);
+  assert.equal(b.run('e.minutes'),undefined);
+  assert.equal(b.run('e.clock.elapsed'),72000);
+  b.run("controlClock(e,'Reset')");
+  assert.equal(b.run('e.clock'),undefined);
+});
+
+test('custom intervals exclude final rest and preserve setup when the library changes',()=>{
+  const a=app();
+  a.run(`start('legs2');
+    db.cardioLibrary={'activity-bike':{name:'Bike',metrics:['goal','minutes','intervals','distance'],extra:[{name:'Cadence',unit:'RPM',id:'metric-rpm'}]}};
+    addCardio(db.active,'activity-bike');
+    const e=db.active.cardio[0];
+    Object.assign(e,{goal:5,minutes:6.2,work:1,rest:15,rounds:2,distance:1,unit:'mi','metric-rpm':80});
+    e.clock={mode:'intervals',start:1000,elapsed:0}`);
+  assert.match(a.run('cardioClockState(e,61000).label'),/Rest 1/);
+  assert.equal(a.run('cardioClockState(e,136000).done'),true);
+  a.run("finish();delete db.cardioLibrary['activity-bike'];validate(db);persist()");
+  const b=app(a.raw());
+  assert.equal(b.run('readError'),false);
+  assert.match(b.run('cardioSummary(db.workouts[0])'),/Cadence 80 RPM · ✓ Goal met/);
+  assert.match(b.run('weeklyCardio(db.workouts)'),/1 session · 6.2 min · 1.61 km/);
+  assert.equal(b.run("cardioSessions('activity-bike').length"),1);
+  assert.equal(b.run("db.maxHeartRate=180;zoneName(2)"),'Zone 2 · Light · 108–126 bpm');
+});
+
+test('workout corrections reject reversed dates and preserve edited times across redraws',()=>{
+  const a=app();
+  a.run("start('cardio');finish();editWorkout(db.workouts[0].id)");
+  a.nodes.get('#editStart').oninput({target:{value:'2026-12-01T18:00'}});
+  a.nodes.get('#editEnd').oninput({target:{value:'2026-12-01T17:00'}});
+  a.run('show();finish()');
+  assert.equal(a.run('tab'),'edit');
+  a.nodes.get('#editEnd').oninput({target:{value:'2026-12-01T18:27'}});
+  a.run('show();finish()');
+  assert.equal(a.run('db.workouts[0].durationMs'),27*60000);
 });

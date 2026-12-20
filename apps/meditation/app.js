@@ -34,8 +34,8 @@
     const saved = JSON.parse(localStorage.getItem(SETTINGS));
     if (saved) for (const name of ['warmup','duration','interval']) {
       const value = name === 'warmup' && saved.warmupUnit !== 'seconds' ? saved[name]*60 : saved[name];
-      const validStep = name === 'warmup' ? Number.isInteger(value) : value*2===Math.round(value*2);
-      if (Number.isFinite(value) && value >= (name==='duration' ? 0.5 : 0) && value <= (name==='warmup' ? 3600 : 240) && validStep) $('#'+name).value = value;
+      const validStep = name !== 'warmup' || Number.isInteger(value);
+      if (Number.isFinite(value) && value >= (name==='duration' ? 1/60 : 0) && value <= (name==='warmup' ? 3600 : 240) && validStep) $('#'+name).value = value;
     }
   } catch { /* Defaults remain usable if settings are unavailable. */ }
 
@@ -204,7 +204,7 @@
     const settings = Object.fromEntries(['warmup','duration','interval'].map(name => [name,Number($('#'+name).value)]));
     try { localStorage.setItem(SETTINGS,JSON.stringify({...settings,warmupUnit:'seconds'})); } catch {}
     const warmup = settings.warmup, duration = settings.duration*60;
-    session = {id:crypto.randomUUID(), startedAt:new Date(Date.now()+warmup*1000).toISOString(), warmup, duration, elapsed:0, anchor:Date.now(), paused:false, cues:cues(warmup,duration,settings.interval*60)};
+    session = {id:crypto.randomUUID(), startedAt:new Date(Date.now()+warmup*1000).toISOString(), warmup, duration, elapsed:0, anchor:Date.now(), paused:false, cues:cues(warmup,duration,settings.interval ? Math.max(1,settings.interval*60) : 0)};
     // startedAt is updated when a paused warmup actually finishes.
     session.meditationStarted = false;
     $('#status').textContent = '';

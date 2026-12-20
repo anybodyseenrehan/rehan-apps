@@ -26,6 +26,20 @@ nav{gap:0;padding-left:6px;padding-right:6px}nav button{padding:12px 6px;font-si
 .exercise-note{font-size:12px;line-height:1.5;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
 .exercise-note-input{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;line-height:1.5;color:inherit;background:#151a17;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:4px 0 12px;resize:vertical}
 .exercise-note-input[hidden]{display:none}
+.cardio-entry summary small{display:block;font-weight:400;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.cardio-entry summary,.cardio-fields label,.card h3{overflow-wrap:anywhere}
+.cardio-entry select{font:inherit;color:inherit;background:#151a17;padding:8px;border:1px solid var(--line);border-radius:10px;min-height:44px}
+.cardio-wide{grid-column:1/-1}
+.cardio-clock{align-items:center;margin:10px 0}
+.cardio-clock .timer{font-size:20px;color:var(--sage)}
+.cardio-fields input{min-width:0;max-width:100%}
+.cardio-fields .check{margin:6px 0;color:var(--muted)}
+.cardio-fields .check input{flex-shrink:0;accent-color:var(--sage)}
+.choices .cardio-start{grid-column:1/-1}
+.cardio-fields,.cardio-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.cardio-choices button{padding-inline:4px;font-size:14px}
+.cardio-fields .field{margin:4px 0}
+.completed-day.split-cardio{background:#e8a6a4;color:#152015}
 .completed-day.split-push1{background:#b4c79c;color:#152015}
 .completed-day.split-push2{background:#89bca5;color:#152015}
 .completed-day.split-pull1{background:#9cbcd4;color:#152015}
