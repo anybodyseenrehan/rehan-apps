@@ -37,6 +37,16 @@ nav{gap:0;padding-left:6px;padding-right:6px}nav button{padding:12px 6px;font-si
 .cardio-fields .check input{flex-shrink:0;accent-color:var(--sage)}
 .choices .cardio-start{grid-column:1/-1}
 .cardio-fields,.cardio-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.cardio-choices{column-gap:22px}
+.swipe-field{display:flex;align-items:end;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;gap:8px;min-width:0}
+.swipe-field::-webkit-scrollbar{display:none}
+.swipe-field>.field{flex:0 0 100%;min-width:0;scroll-snap-align:start}
+.swipe-field :is(input,select):focus-visible{outline-offset:-2px}
+.swipe-field button{flex:0 0 46px;scroll-snap-align:end;padding:0;margin-bottom:4px;height:46px;background:#823b38;color:white;font-size:23px}
+.cardio-entry .restore-field{background:transparent;color:var(--sage);border:0;padding-inline:0;font-size:14px}
+@media(hover:hover) and (pointer:fine){
+  .swipe-field:hover>.field,.swipe-field:focus-within>.field{flex-basis:calc(100% - 54px)}
+}
 .cardio-choices button{padding-inline:4px;font-size:14px}
 .cardio-fields .field{margin:4px 0}
 .completed-day.split-cardio{background:#e8a6a4;color:#152015}

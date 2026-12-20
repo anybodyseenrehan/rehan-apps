@@ -314,3 +314,19 @@ test('workout corrections reject reversed dates and preserve edited times across
   a.run('show();finish()');
   assert.equal(a.run('db.workouts[0].durationMs'),27*60000);
 });
+
+test('swiped cardio fields stay removed only on that entry and can be restored blank',()=>{
+  const a=app();
+  a.run("start('cardio');addCardio(db.active,'stepper');const entry=db.active.cardio[0];entry.speed=6.2;entry.flights=15;changeCardioField(entry,'speed',true)");
+  const b=app(a.raw());
+  b.run('const entry=db.active.cardio[0];validate(db)');
+  assert.doesNotMatch(b.run('cardioFieldList(entry)'),/data-cardio-field="speed"/);
+  assert.equal(b.run('entry.speed'),undefined);
+  assert.equal(b.run('entry.flights'),15);
+  b.run("addCardio(db.active,'stepper')");
+  assert.match(b.run('cardioFieldList(db.active.cardio[1])'),/data-cardio-field="speed"/);
+  b.run("changeCardioField(entry,'speed',false)");
+  assert.match(b.run('cardioFieldList(entry)'),/data-cardio-field="speed" value=""/);
+  b.run("changeCardioField(entry,'goal',true)");
+  assert.doesNotMatch(b.run('countdownButtons(entry)'),/Start countdown/);
+});

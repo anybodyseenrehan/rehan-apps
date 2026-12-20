@@ -158,6 +158,7 @@ function validateCardio(entries){
     if(allowed.has('intervals'))for(const key of ['work','rest','rounds'])allowed.add(key);
     for(const [key,value] of Object.entries(entry)){
       if(['type','config'].includes(key))continue;
+      if(key==='hiddenFields' && Array.isArray(value) && value.every(id=>allowed.has(id)))continue;
       if(key==='unit' && ['km','mi'].includes(value))continue;
       if(key==='complete' && typeof value==='boolean')continue;
       if(key==='clock' && value && ['goal','intervals'].includes(value.mode) &&
@@ -314,8 +315,9 @@ function countdownButtons(entry){
       <button class="quiet" data-clock="Reset">Reset</button>`;
   }
   const metrics=cardioConfig(entry).metrics;
-  return (metrics.includes('goal')?'<button data-clock="goal">Start countdown</button>':'')+
-    (metrics.includes('intervals')?'<button data-clock="intervals">Start intervals</button>':'');
+  const hidden=entry.hiddenFields||[];
+  return (metrics.includes('goal')&&!hidden.includes('goal')?'<button data-clock="goal">Start countdown</button>':'')+
+    (metrics.includes('intervals')&&!hidden.includes('work')&&!hidden.includes('rounds')?'<button data-clock="intervals">Start intervals</button>':'');
 }
 
 function tickCardio(){
@@ -363,6 +365,46 @@ function cardioInput(entry,field){
     placeholder="—" data-cardio-field="${id}" value="${entry[id]??''}" ${locked?'disabled':''}></label>`;
 }
 
+function cardioFieldList(entry){
+  const fields=cardioFields(entry);
+  const hidden=entry.hiddenFields||[];
+  const removed=fields.filter(field=>hidden.includes(field.id));
+  const visible=fields.filter(field=>!hidden.includes(field.id));
+  return `<div class="cardio-fields">${visible.map(field=>`
+    <div class="swipe-field${field.id==='zone'?' cardio-wide':''}">
+      ${cardioInput(entry,field)}
+      <button type="button" data-hide-metric="${field.id}" aria-label="Remove ${esc(field.name)} field">×</button>
+    </div>`).join('')}</div>
+    ${removed.length?`<select class="restore-field" aria-label="Restore field" data-restore-metric>
+      <option value="">＋ Add field</option>
+      ${removed.map(field=>`<option value="${field.id}">${esc(field.name)}</option>`).join('')}
+    </select>`:''}`;
+}
+
+function changeCardioField(entry,key,remove){
+  const previous=structuredClone(entry);
+  const hidden=new Set(entry.hiddenFields);
+  if(remove){
+    const resetsClock=entry.clock && (entry.clock.mode==='goal'?key==='goal':['work','rest','rounds'].includes(key));
+    if(resetsClock){
+      if(!confirm('Remove this field and reset its timer?'))return;
+      delete entry.clock;
+    }else if(entry[key]!=null&&!confirm('Remove this field and its value?'))return;
+    delete entry[key];
+    hidden.add(key);
+  }else{
+    hidden.delete(key);
+  }
+  if(hidden.size)entry.hiddenFields=[...hidden];
+  else delete entry.hiddenFields;
+  if(!persist()){
+    delete entry.hiddenFields;
+    Object.assign(entry,previous);
+    return;
+  }
+  show();
+}
+
 function cardioCard(w,entry,index){
   const name=esc(cardioConfig(entry).name);
   const previous=cardioSessions(entry.type,w)[0];
@@ -372,7 +414,7 @@ function cardioCard(w,entry,index){
     <select aria-label="Distance unit for ${name}" data-distance-unit="${index}">
       <option value="km">km</option><option value="mi" ${entry.unit==='mi'?'selected':''}>Miles</option></select></div>
     ${previous?`<div class="previous">Last time · ${date(previous.when)}<br>${cardioValues(previous.entry)}</div>`:''}
-    <div class="cardio-fields">${cardioFields(entry).map(field=>cardioInput(entry,field)).join('')}</div>
+    ${cardioFieldList(entry)}
     ${tab==='edit'?'':`<div class="actions cardio-clock" id="cardioClock${index}" data-clock-index="${index}">${countdownButtons(entry)}</div>`}
     <div class="row"><button class="add" data-complete-cardio="${index}">${entry.complete?'Undo completion':'Mark complete'}</button>
     <button class="quiet" data-remove-cardio="${index}" aria-label="Remove ${name}">Remove</button></div></details>`;
@@ -469,6 +511,16 @@ function bindCardioHistory(){
 }
 
 function bindCardio(w){
+  document.querySelectorAll('[data-cardio-index]').forEach(card=>{
+    const entry=w.cardio[card.dataset.cardioIndex];
+    card.querySelectorAll('[data-hide-metric]').forEach(button=>{
+      button.onclick=()=>changeCardioField(entry,button.dataset.hideMetric,true);
+    });
+    const restore=card.querySelector('[data-restore-metric]');
+    if(restore)restore.onchange=()=>{
+      if(restore.value)changeCardioField(entry,restore.value,false);
+    };
+  });
   $('#newCardio').onclick=()=>buildActivity();
   $('#heartRate').onclick=()=>{
     const raw=prompt('Maximum heart rate in bpm (clear to remove)',db.maxHeartRate||'');
