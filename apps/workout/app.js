@@ -193,7 +193,7 @@ function show(){
 
 function renderView(){clearInterval(timer);timer=null;$('#count').textContent=db.workouts.length||'';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.id===({train:'trainTab',history:'historyTab',charts:'chartsTab',calendar:'calendarTab'}[tab])));if(tab==='exerciseHistory')renderExerciseHistory();else if(tab==='edit')renderActive();else if(tab==='train')renderTrain();else if(tab==='history')renderHistory();else if(tab==='charts')renderCharts();else if(tab==='calendar')renderCalendar();if(db.active&&!timer)timer=setInterval(updateClock,1000);}
 function renderTrain(){if(result)return renderResult(result);if(db.active)return workoutParked?renderResumeWorkout():renderActive();const suggestion=next();$('#view').innerHTML=`<section class="hero"><span class="chip">Up next</span><h1>${title(suggestion)}</h1><p>${suggestion.startsWith('rest')?'Recovery day':'Next in your rotation'}</p>${suggestion.startsWith('rest')?'<button class="primary" id="rest">Skip rest day</button>':`<button class="primary" data-start="${suggestion}">Start workout</button>`}</section>${weeklyOverview()}<h2>Routines</h2><div class="choices">${['push','pull','legs','custom'].map(g=>`<button class="${group===g?'dark':''}" data-group="${g}">${g==='custom'?'Custom':title(g+'1').slice(0,-2)}</button>`).join('')}<button class="cardio-start" data-start="cardio">Cardio</button></div>${group==='custom'?customChoices():group?`<div class="card"><h2>${group[0].toUpperCase()+group.slice(1)}</h2>${[1,2].map(n=>`<button class="variation" data-start="${group+n}"><strong>${title(group+n)}</strong><span class="muted">Treadmill · ${ROUTINES[group+n].map(g=>g.map(id=>NAMES[id]).join(' + ')).join(' · ')}</span></button>`).join('')}</div>`:''}`;document.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>{group=b.dataset.group;show();});document.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>start(b.dataset.start));bindTemplateStarts();if($('#rest'))$('#rest').onclick=skipRestDay;}
-function start(routine,template=null){if(readError)return;if(db.active){resumeWorkout();return;}workoutParked=false;const layout=structuredClone(template?.layout||ROUTINES[routine]||[]);db.active={id:crypto.randomUUID(),routine,name:template?.name||(routine==='custom'?'Custom workout':undefined),layout,startedAt:new Date().toISOString(),treadmill:{done:false,targetSeconds:600,speed:'',incline:'',speedUnit:'km/h'},note:'',configs:Object.fromEntries(layout.flat().map(id=>[id,template?.configs?.[id]??lastConfig(id)])),exercises:Object.fromEntries(layout.flat().map(id=>[id,[]]))};if(routine==='cardio')db.active.cardio=[];if(!persist()){db.active=null;}result=null;tab='train';show();}
+function start(routine,template=null){if(readError)return;if(db.active){resumeWorkout();return;}workoutParked=false;const layout=structuredClone(template?.layout||ROUTINES[routine]||[]);db.active={id:crypto.randomUUID(),routine,name:template?.name||(routine==='custom'?'Custom workout':undefined),layout,startedAt:new Date().toISOString(),treadmill:{done:false,targetSeconds:600,distance:'',distanceUnit:db.cardioUnit||'km',speed:'',incline:'',speedUnit:'km/h'},note:'',configs:Object.fromEntries(layout.flat().map(id=>[id,template?.configs?.[id]??lastConfig(id)])),exercises:Object.fromEntries(layout.flat().map(id=>[id,[]]))};if(routine==='cardio')db.active.cardio=[];if(!persist()){db.active=null;}result=null;tab='train';show();}
 function renderActive(){const w=editorWorkout(), editing=tab==='edit';if(w.treadmill.targetSeconds===undefined)w.treadmill.targetSeconds=600;if(!w.configs){w.configs=Object.fromEntries(ids(w).map(id=>[id,lastConfig(id)]));persist();}$('#view').innerHTML=`<div class="session"><div><span class="tag">${editing?'EDIT WORKOUT':'IN PROGRESS'}</span><h2>${workoutTitle(w)} ${w.routine==='custom'?'<button type="button" class="note-pencil" id="renameWorkout" aria-label="Rename workout" title="Rename workout">✎</button>':noteButton(w)}</h2></div><span class="timer" id="sessionClock">${editing?duration(w.durationMs??Date.parse(w.completedAt)-Date.parse(w.startedAt)): ''}</span></div>${noteText(w)}${locationField(w)}${w.routine==='custom'?'<div class="actions session-tools"><button id="blankWorkout">Clear exercise list</button><button id="saveTemplate">Save as template</button></div>':''}${editing?workoutTimes(w):''}${w.routine==='cardio'?'':strengthEditor(w)}${cardioEditor(w)}<p id="finishError" class="error" hidden></p><button class="end" id="finish">${editing?'Save changes':'Finish workout'}</button><div class="actions"><button class="quiet" id="leaveWorkout">${editing?'Cancel edit':'Leave and resume later'}</button>${editing?'':'<button class="quiet" id="discard">Discard workout</button>'}</div>`;document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.add].push(timed(b.dataset.add)?{seconds:''}:{weight:'',reps:''});persist();show();});document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{w.exercises[b.dataset.remove].splice(+b.dataset.index,1);persist();show();});document.querySelectorAll('[data-field]').forEach(i=>i.oninput=()=>{w.exercises[i.dataset.ex][+i.dataset.index][i.dataset.field]=i.value===''?'':Number(i.value)*Number(i.dataset.scale||1);persist();});bindExerciseNotes(w);bindBackModes(w);$('#finish').onclick=finish;$('#leaveWorkout').onclick=leaveWorkout;if(!editing)$('#discard').onclick=()=>{if(confirm('Discard this workout and its sets?')){const old=db.active;db.active=null;if(!persist())db.active=old;show();}};bindNotes();
   bindLocation(w);
   if(editing){
@@ -316,6 +316,7 @@ function loggedCardio(w){
   const entries=[...(w.cardio||[])];
   const t=w.treadmill;
   if(t.done)entries.unshift({type:'treadmill',minutes:t.targetSeconds?t.targetSeconds/60:undefined,
+    distance:t.distance===''?undefined:t.distance,unit:t.distanceUnit||'km',
     speed:t.speed===''?undefined:t.speed,incline:t.incline===''?undefined:t.incline});
   return entries;
 }
@@ -997,7 +998,7 @@ function updatePlank(now=Date.now()){const w=db.active,r=w?.plankTimer;if(!r||!i
 function bindPlank(w){if(!ids(w).includes('plank'))return;$('#plankForm').onsubmit=e=>{e.preventDefault();const mins=Number($('#plankMinutes').value),sec=Number($('#plankSeconds').value),on=mins*60+sec,off=Number($('#plankRest').value),sets=Number($('#plankSets').value);if(!Number.isInteger(mins)||mins<0||!Number.isInteger(sec)||sec<0||sec>59||!Number.isInteger(on)||on<1||on>3600||!Number.isInteger(off)||off<0||off>3600||!Number.isInteger(sets)||sets<1||sets>100){$('#plankError').hidden=false;$('#plankError').textContent='Use a hold of 1–3600 seconds, rest of 0–3600 seconds, and 1–100 sets.';return;}updatePlank();const old=w.plankTimer,resume=old&&old.startedAt===null&&old.elapsed>0&&old.elapsed<plankState(old).total&&old.on===on&&old.off===off&&old.sets===sets;w.plankTimer={on,off,sets,elapsed:resume?old.elapsed:0,logged:resume?old.logged:0,startedAt:Date.now()};persist();show();};$('#plankPause').onclick=()=>{updatePlank();const r=w.plankTimer;if(!r)return;if(r.startedAt!==null){r.elapsed=plankState(r).elapsed;r.startedAt=null;}else{r.elapsed=0;r.logged=0;}persist();show();};}
 
 
-function validateTreadmill(t){if(t.skipped!==undefined&&(typeof t.skipped!=='boolean'||(t.skipped&&t.done)))throw Error('Invalid treadmill skip state.');for(const key of ['targetSeconds','speed','incline'])if(t[key]!==undefined&&t[key]!==''&&(!Number.isFinite(t[key])||t[key]<0))throw Error('Invalid treadmill '+key);if(t.speedUnit!==undefined&&!['km/h','mph'].includes(t.speedUnit))throw Error('Invalid treadmill speed unit.');}
+function validateTreadmill(t){if(t.skipped!==undefined&&(typeof t.skipped!=='boolean'||(t.skipped&&t.done)))throw Error('Invalid treadmill skip state.');for(const key of ['targetSeconds','speed','incline','distance'])if(t[key]!==undefined&&t[key]!==''&&(!Number.isFinite(t[key])||t[key]<0))throw Error('Invalid treadmill '+key);if(t.distanceUnit!==undefined&&!['km','mi'].includes(t.distanceUnit))throw Error('Invalid treadmill distance unit.');if(t.speedUnit!==undefined&&!['km/h','mph'].includes(t.speedUnit))throw Error('Invalid treadmill speed unit.');}
 function treadmillPanel(w){
   const t=w.treadmill;
   const expanded=treadmillDisclosure.get(w)??(!t.done&&!t.skipped);
@@ -1008,6 +1009,12 @@ function treadmillPanel(w){
         <button type="button" class="add" id="toggleTreadmill">Add treadmill</button>`:`
         <div class="treadmill-fields">
           <label class="field">Duration · min<input id="treadmillMinutes" type="number" min="0" step="any" inputmode="decimal" value="${t.targetSeconds===undefined?10:t.targetSeconds===''?'':t.targetSeconds/60}"></label>
+          <div class="field"><label for="treadmillDistance">Distance</label>
+            <div class="walk-distance">
+              <input id="treadmillDistance" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.distance??''}">
+              <select id="treadmillDistanceUnit" aria-label="Distance unit"><option value="km">km</option><option value="mi" ${t.distanceUnit==='mi'?'selected':''}>mi</option></select>
+            </div>
+          </div>
           <label class="field">Speed<input id="treadmillSpeed" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.speed??''}"></label>
           <label class="field">Incline · %<input id="treadmillIncline" type="number" min="0" step="any" inputmode="decimal" placeholder="—" value="${t.incline??''}"></label>
         </div>
@@ -1068,7 +1075,15 @@ function bindTreadmill(w){
     const done=!w.treadmill.done;
     updateTreadmill({done},!done);
   };
-  for(const [selector,key,multiplier] of [['#treadmillMinutes','targetSeconds',60],['#treadmillSpeed','speed',1],['#treadmillIncline','incline',1]]){
+  $('#treadmillDistanceUnit').onchange=event=>{
+    const previous=w.treadmill.distanceUnit;
+    w.treadmill.distanceUnit=event.target.value;
+    if(!persist()){
+      w.treadmill.distanceUnit=previous;
+      event.target.value=previous||'km';
+    }
+  };
+  for(const [selector,key,multiplier] of [['#treadmillDistance','distance',1],['#treadmillMinutes','targetSeconds',60],['#treadmillSpeed','speed',1],['#treadmillIncline','incline',1]]){
     $(selector).oninput=e=>{
       const raw=e.target.value,value=Number(raw)*multiplier;
       if(raw!==''&&(!Number.isFinite(value)||value<0))return;
@@ -1078,7 +1093,7 @@ function bindTreadmill(w){
     };
   }
 }
-function treadmillSummary(w){const t=w.treadmill;if(t.skipped||!t.done)return '';const details=[t.targetSeconds>0?`${Number((t.targetSeconds/60).toFixed(2))} min`:null,t.speed!==undefined&&t.speed!==''?`${t.speed} ${t.speedUnit||'km/h'}`:null,t.incline!==undefined&&t.incline!==''?`${t.incline}% incline`:null].filter(Boolean);return `<p class="muted">Treadmill · ${details.length?details.join(' · '):'Complete'}</p>`;}
+function treadmillSummary(w){const t=w.treadmill;if(t.skipped||!t.done)return '';const details=[t.targetSeconds>0?`${Number((t.targetSeconds/60).toFixed(2))} min`:null,t.speed!==undefined&&t.speed!==''?`${t.speed} ${t.speedUnit||'km/h'}`:null,t.incline!==undefined&&t.incline!==''?`${t.incline}% incline`:null,Number.isFinite(t.distance)?`${t.distance} ${t.distanceUnit||'km'}`:null].filter(Boolean);return `<p class="muted">Treadmill · ${details.length?details.join(' · '):'Complete'}</p>`;}
 
 function deleteWorkout(id){const w=db.workouts.find(w=>w.id===id);if(!w||!confirm(`Delete ${w.name||title(w.routine)} from ${date(w.startedAt)}? This cannot be undone.`))return false;const oldWorkouts=db.workouts,oldRest=db.restAfter;db.workouts=db.workouts.filter(w=>w.id!==id);if(db.restAfter===id)db.restAfter=null;if(!persist()){db.workouts=oldWorkouts;db.restAfter=oldRest;return false;}if(result?.id===id)result=null;show();return true;}
 function bindWorkoutDeletes(){document.querySelectorAll('[data-delete-workout]').forEach(b=>b.onclick=()=>deleteWorkout(b.dataset.deleteWorkout));}

@@ -57,7 +57,11 @@ nav{gap:0;padding-left:6px;padding-right:6px}nav button{padding:12px 6px;font-si
 .treadmill-card h2 button::after{content:"";border:solid var(--muted);border-width:0 2px 2px 0;width:7px;height:7px;transform:rotate(-45deg);margin-inline-end:4px}
 .treadmill-card h2 button[aria-expanded="true"]::after{transform:rotate(45deg)}
 #treadmillDetails{padding-bottom:10px}
-.treadmill-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.treadmill-fields input{padding:12px 8px}.treadmill-unit{max-width:110px;margin-top:0}
+.treadmill-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.treadmill-fields .field{margin:0;min-width:0}
+.walk-distance{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:4px}
+.walk-distance input,.walk-distance select{min-width:0}
+.walk-distance select{padding:0 4px}.treadmill-fields input{padding:12px 8px}.treadmill-unit{max-width:110px;margin-top:0}
 .back-modes{margin:0 0 16px}.back-reps{margin-top:16px}.back-static+.back-reps{border-top:1px solid var(--line);padding-top:16px}.back-static .set label{grid-column:span 2}
 
 .exercise-note{font-size:12px;line-height:1.5;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}

@@ -370,3 +370,26 @@ test('History includes cardio, timed sessions and mixed workouts without duplica
   assert.match(html(),/Push 1/);
   assert.doesNotMatch(html(),/Timed session|Stair Stepper/i);
 });
+
+test('warm-up distance survives reload, counts toward cardio and can be edited or cleared',()=>{
+  const a=app();
+  a.run("start('push1')");
+  a.nodes.get('#treadmillDistance').oninput({target:{value:'1.25'}});
+  a.nodes.get('#treadmillDistanceUnit').onchange({target:{value:'mi'}});
+  const b=app(a.raw());
+  b.run("db.active.treadmill.done=true;finish();validate(db);tab='history';show()");
+  assert.match(b.nodes.get('#view').innerHTML,/1.25 mi/);
+  assert.match(b.run('weeklyCardio(db.workouts)'),/2.01 km/);
+  b.run('editWorkout(db.workouts[0].id)');
+  b.nodes.get('#treadmillDistanceUnit').onchange({target:{value:'km'}});
+  b.nodes.get('#treadmillDistance').oninput({target:{value:'0.87'}});
+  b.run('finish();validate(db)');
+  assert.equal(b.run("cardioSessions('treadmill')[0].entry.distance"),0.87);
+  assert.match(b.run('treadmillSummary(db.workouts[0])'),/0.87 km/);
+  b.run('editWorkout(db.workouts[0].id)');
+  b.nodes.get('#treadmillDistance').oninput({target:{value:''}});
+  b.run('finish();validate(db)');
+  assert.equal(b.run("cardioSessions('treadmill')[0].entry.distance"),undefined);
+  assert.throws(()=>b.run('validateTreadmill({distance:-1})'));
+  assert.throws(()=>b.run("validateTreadmill({distanceUnit:'ft'})"));
+});
